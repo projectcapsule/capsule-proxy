@@ -24,7 +24,7 @@ require (
 	k8s.io/component-base v0.37.1
 	k8s.io/kubectl v0.36.3
 	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
-	sigs.k8s.io/controller-runtime v0.25.2
+	sigs.k8s.io/controller-runtime v0.25.3
 )
 
 require (
