@@ -659,7 +659,7 @@ gangplank:
   image:
     repository: registry.sighup.io/fury/gangplank
     pullPolicy: IfNotPresent
-    tag: "v1.3.0"
+    tag: "v1.4.0"
 
   # -- Configuration for `imagePullSecrets` so that you can use a private images registry.
   imagePullSecrets: []
