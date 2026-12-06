@@ -119,6 +119,14 @@ func (h http) GetUserAndGroups() (username string, groups []string, err error) {
 		return "", nil, err
 	}
 
+	return h.impersonate(username, groups)
+}
+
+// impersonate applies the existing user/group filters and reviews to an already
+// authenticated caller. Outbound routing selects the review writer first.
+func (h http) impersonate(authenticatedUser string, authenticatedGroups []string) (username string, groups []string, err error) {
+	username, groups = authenticatedUser, authenticatedGroups
+
 	// In case the requester is asking for impersonation, we have to be sure that's allowed by creating a
 	// SubjectAccessReview with the requested data, before proceeding.
 	//nolint:nestif

@@ -206,7 +206,12 @@ func (n *kubeFilter) globalProxyTenantsForSubject(ctx context.Context, kind caps
 	}
 
 	var proxyTenants []*tenant.ProxyTenant
+
 	for _, setting := range settings.Items {
+		if setting.Spec.Cluster != nil {
+			continue
+		}
+
 		proxyTenants = append(proxyTenants, tenant.NewClusterProxy(name, kind, setting.Spec.Rules))
 	}
 

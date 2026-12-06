@@ -171,6 +171,11 @@ func matchResource(gvk *schema.GroupVersionKind, cr v1beta1.ClusterResource) boo
 	return false
 }
 
+// MatchesResource shares the existing group/version and resource matching rules.
+func MatchesResource(gvk *schema.GroupVersionKind, rule v1beta1.ClusterResource) bool {
+	return matchResource(gvk, rule)
+}
+
 func matchPattern(pattern, value string) bool {
 	if pattern == "*" {
 		return true

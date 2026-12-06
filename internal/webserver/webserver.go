@@ -64,6 +64,7 @@ import (
 	"github.com/projectcapsule/capsule-proxy/internal/modules/storageclass"
 	"github.com/projectcapsule/capsule-proxy/internal/modules/tenants"
 	"github.com/projectcapsule/capsule-proxy/internal/options"
+	"github.com/projectcapsule/capsule-proxy/internal/outbound"
 	req "github.com/projectcapsule/capsule-proxy/internal/request"
 	"github.com/projectcapsule/capsule-proxy/internal/tenant"
 	proxytypes "github.com/projectcapsule/capsule-proxy/internal/types"
@@ -86,7 +87,13 @@ func NewKubeFilter(
 	rbReflector *controllers.RoleBindingReflector,
 	clientOverride client.Reader,
 	mgr ctrl.Manager,
+	outboundCaches ...*outbound.Cache,
 ) (Filter, error) {
+	var outboundCache *outbound.Cache
+	if len(outboundCaches) > 0 {
+		outboundCache = outboundCaches[0]
+	}
+
 	reverseProxy := httputil.NewSingleHostReverseProxy(opts.KubernetesControlPlaneURL())
 	reverseProxy.FlushInterval = time.Millisecond * 100
 
@@ -120,6 +127,7 @@ func NewKubeFilter(
 	reverseProxy.ModifyResponse = namespaceResponseGate.ModifyResponse
 
 	return &kubeFilter{
+		outbound:                   outboundCache,
 		mgr:                        mgr,
 		gates:                      gates,
 		reader:                     clientOverride,
@@ -153,6 +161,7 @@ func NewKubeFilter(
 }
 
 type kubeFilter struct {
+	outbound                   *outbound.Cache
 	mgr                        ctrl.Manager
 	allowedPaths               sets.Set[string]
 	publicPaths                sets.Set[string]
@@ -377,6 +386,7 @@ func (n *kubeFilter) registerRootMiddlewares(root *mux.Router) {
 	root.Use(
 		middleware.RequireTrustedSourceMiddleware(n.log, n.trustedProxyCIDRs),
 		middleware.CheckPaths(n.log, n.publicPaths, n.reverseProxy.ServeHTTP),
+		n.outboundMiddleware,
 		n.authorizationMiddleware,
 		n.reverseProxyMiddleware,
 		middleware.LoggerMiddleware(n.log),

@@ -77,9 +77,9 @@ spec:
                             - List
                             - Get
                             description: |-
-                              Operations which can be executed on the selected resources. Only GET and
-                              LIST are supported. When omitted, both operations are enabled. LIST also
-                              enables GET for backward compatibility with existing v1beta1 rules.
+                              Operations which can be executed on the selected resources. Local grants
+                              support List/Get; other operations require an outbound cluster. When omitted,
+                              List/Get are enabled. List also enables Get for v1beta1 compatibility.
                             items:
                               description: |-
                                 ClusterResourceOperation is an operation capsule-proxy can perform on a
@@ -87,6 +87,12 @@ spec:
                               enum:
                               - List
                               - Get
+                              - Watch
+                              - Create
+                              - Update
+                              - Patch
+                              - Delete
+                              - DeleteCollection
                               type: string
                             type: array
                           resources:
@@ -99,6 +105,7 @@ spec:
                             description: |-
                               Select all cluster scoped resources with the given label selector.
                               Defining a selector which does not match any resources is considered not selectable (eg. using operation NotExists).
+                              Remote rules use native destination RBAC and do not support label selectors.
                             properties:
                               matchExpressions:
                                 description: matchExpressions is a list of label selector
@@ -146,7 +153,6 @@ spec:
                         required:
                         - apiGroups
                         - resources
-                        - selector
                         type: object
                       maxItems: 0
                       type: array

@@ -30,6 +30,7 @@ import (
 	"github.com/projectcapsule/capsule-proxy/internal/features"
 	"github.com/projectcapsule/capsule-proxy/internal/indexer"
 	"github.com/projectcapsule/capsule-proxy/internal/options"
+	"github.com/projectcapsule/capsule-proxy/internal/outbound"
 	"github.com/projectcapsule/capsule-proxy/internal/webserver"
 )
 
@@ -51,10 +52,12 @@ func setupHealthProbes(mgr ctrl.Manager, filter webserver.Filter) error {
 
 // setupObservedGenerationControllers registers the status controllers that maintain
 // observedGeneration on GlobalProxySettings and ProxySetting resources.
-func setupObservedGenerationControllers(mgr ctrl.Manager, capsuleAvailable bool) error {
+func setupObservedGenerationControllers(ctx context.Context, mgr ctrl.Manager, capsuleAvailable bool, destinations *outbound.Cache, qps float32, burst int) error {
 	if err := (&controllers.GlobalProxySettingsReconciler{
-		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr); err != nil {
+		Client:   mgr.GetClient(),
+		Outbound: destinations,
+		QPS:      qps, Burst: burst,
+	}).SetupWithManager(ctx, mgr); err != nil {
 		return fmt.Errorf("cannot start GlobalProxySettings controller: %w", err)
 	}
 
@@ -199,6 +202,7 @@ func main() {
 
 	indexers := []capsuleindexer.CustomIndexer{
 		&indexer.GlobalProxySetting{},
+		&indexer.GlobalProxySettingSecret{},
 	}
 	if c.capsuleAvailable {
 		indexers = append(indexers,
@@ -233,13 +237,15 @@ func main() {
 
 	clientOverride := c.reader(mgr)
 
+	destinations := outbound.NewCache()
+
 	r, err := webserver.NewKubeFilter(
 		listenerOpts,
 		serverOpts,
 		c.gates,
 		rbReflector,
 		clientOverride,
-		mgr)
+		mgr, destinations)
 	if err != nil {
 		log.Error(err, "cannot create NamespaceFilter runner")
 		os.Exit(1)
@@ -257,7 +263,7 @@ func main() {
 		}
 	}
 
-	if err := setupObservedGenerationControllers(mgr, c.capsuleAvailable); err != nil {
+	if err := setupObservedGenerationControllers(ctx, mgr, c.capsuleAvailable, destinations, config.QPS, config.Burst); err != nil {
 		log.Error(err, "unable to set up observed generation controllers")
 		os.Exit(1)
 	}

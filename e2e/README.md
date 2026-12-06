@@ -39,6 +39,7 @@ task e2e:exec E2E_ARGS='--label-filter=proxysetting-security'
 task e2e:exec E2E_ARGS='--label-filter=probes'
 task e2e:exec E2E_ARGS='--label-filter=global-access'
 task e2e:exec E2E_ARGS='--label-filter=namespace-global-rules'
+task e2e E2E_ARGS='--label-filter=outbound'
 ```
 
 `E2E_ARGS` can also be set on `task e2e` to provision and run a scoped suite.
@@ -81,6 +82,33 @@ go test -tags e2e ./e2e -run TestE2e -timeout 30m -args \
 The proxy must run with reflection and caching enabled. The standard e2e install
 also enables `ProxyClusterScoped`. Capsule's webhooks must be reachable; an API
 server with offline admission webhooks is not a usable e2e environment.
+
+The `outbound` suite creates two real tenants in the source cluster and uses a
+second Kubernetes cluster for destination resources and RBAC. `task e2e` creates
+and cleans up that cluster when the arguments contain `outbound` or `Outbound`,
+and for an unfiltered CI run. `OUTBOUND_CLUSTER` defaults to
+`${KIND_CLUSTER}-outbound`. A manual `e2e:exec` run needs
+`E2E_OUTBOUND_KUBECONFIG` (runner access) and
+`E2E_OUTBOUND_PROXY_KUBECONFIG` (inline credentials with a server reachable from
+the proxy Pod). `task e2e:outbound` writes both to explicitly provided private
+paths; it assumes the standard shared Kind Docker network. These credentials are
+temporary test administrator credentials, not production examples.
+
+Cases cover remote CRUD and watches, local fallback, remote-only discovery and
+self-reviews, destination impersonation reviews and native RBAC for List/Get,
+cross-tenant namespace denials, Secret update/deletion, status and metrics,
+conflicting destinations, policy updates, and direct versus proxied GET latency
+with different group counts. Run the updated image and CRDs with
+`ProxyClusterScoped=true`. The suite fails if either destination kubeconfig is
+absent; compilation alone does not validate these scenarios.
+
+The outbound latency workload uses administrator credentials with identical
+impersonated users/groups and destination RBAC on both paths. Direct requests use
+the destination API endpoint; proxied requests include source authentication,
+destination impersonation reviews, and the extra network hop. The proxy's
+default 20-QPS/30-burst review client can throttle group-heavy batches. These
+measurements include API-server and transport costs; the neighboring unit
+benchmarks separately measure routing/cache overhead and review/lookup counts.
 
 The `global-access` suite requires the main proxy's default
 `--require-capsule-user=true`. It creates two real tenants and isolated Pods using
