@@ -33,6 +33,34 @@ Commit messages use `chore`, `ci`, `docs`, `feat`, `test`, `fix`, or `sec`, with
 optional scope and breaking-change marker, for example `fix(proxy): retain selectors`.
 Use `task lint:zizmor-fix` to apply workflow security fixes and review the diff.
 
+## Enterprise releases
+
+Publish an enterprise release or prerelease using the version you intend to ship:
+
+```sh
+task enterprise:release ENTERPRISE_VERSION=0.16.0-ee
+task enterprise:prerelease ENTERPRISE_VERSION=0.16.0-ee
+```
+
+Authenticate to the enterprise image and Helm registries before publishing.
+`ENTERPRISE_REGISTRY` defaults to `registry.projectcapsule.dev`; set it to override
+both destinations. Use `DRY_RUN=true` to preview the publishing commands.
+Both tasks finish by printing customer instructions for registry login, the image
+pull secret, installation or upgrade, and verification. Credentials are prompted
+for when the customer follows the instructions; none are included in the text.
+
+Print the instructions again without building, publishing, or changing a cluster:
+
+```sh
+task enterprise:instructions ENTERPRISE_VERSION=0.16.0-ee
+task enterprise:instructions CHANNEL=prereleases ENTERPRISE_VERSION=0.16.0-ee
+```
+
+Use the exact published version. A leading `v` is accepted; chart versions omit
+it and image tags include it. Prereleases use `charts/prereleases/capsule-proxy`
+for the OCI chart and `prereleases/capsule-proxy` for the image; releases use
+`charts/capsule-proxy` and `enterprise/capsule-proxy`, respectively.
+
 ## Tests
 
 Run `task test` for unit tests with the race detector, or `task test:cli` for CLI
