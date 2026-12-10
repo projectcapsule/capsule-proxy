@@ -7,7 +7,7 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 // ClusterResourceOperation is an operation capsule-proxy can perform on a
 // selected cluster-scoped resource.
-// +kubebuilder:validation:Enum=List;Get
+// +kubebuilder:validation:Enum=List;Get;Watch;Create;Update;Patch;Delete;DeleteCollection
 type ClusterResourceOperation string
 
 func (p ClusterResourceOperation) String() string {
@@ -15,8 +15,14 @@ func (p ClusterResourceOperation) String() string {
 }
 
 const (
-	ClusterResourceOperationList ClusterResourceOperation = "List"
-	ClusterResourceOperationGet  ClusterResourceOperation = "Get"
+	ClusterResourceOperationList             ClusterResourceOperation = "List"
+	ClusterResourceOperationGet              ClusterResourceOperation = "Get"
+	ClusterResourceOperationWatch            ClusterResourceOperation = "Watch"
+	ClusterResourceOperationCreate           ClusterResourceOperation = "Create"
+	ClusterResourceOperationUpdate           ClusterResourceOperation = "Update"
+	ClusterResourceOperationPatch            ClusterResourceOperation = "Patch"
+	ClusterResourceOperationDelete           ClusterResourceOperation = "Delete"
+	ClusterResourceOperationDeleteCollection ClusterResourceOperation = "DeleteCollection"
 )
 
 // AllowsOperation reports whether this rule enables the requested operation.
@@ -49,6 +55,8 @@ func (r ClusterResource) EffectiveOperations() []ClusterResourceOperation {
 			get = true
 		case ClusterResourceOperationGet:
 			get = true
+		case ClusterResourceOperationWatch, ClusterResourceOperationCreate, ClusterResourceOperationUpdate, ClusterResourceOperationPatch, ClusterResourceOperationDelete, ClusterResourceOperationDeleteCollection:
+			// Outbound operations are appended below in stable order.
 		}
 	}
 
@@ -59,6 +67,12 @@ func (r ClusterResource) EffectiveOperations() []ClusterResourceOperation {
 
 	if get {
 		operations = append(operations, ClusterResourceOperationGet)
+	}
+
+	for _, operation := range []ClusterResourceOperation{ClusterResourceOperationWatch, ClusterResourceOperationCreate, ClusterResourceOperationUpdate, ClusterResourceOperationPatch, ClusterResourceOperationDelete, ClusterResourceOperationDeleteCollection} {
+		if r.AllowsOperation(operation) {
+			operations = append(operations, operation)
+		}
 	}
 
 	return operations
@@ -73,13 +87,15 @@ type ClusterResource struct {
 	// Resources is a list of resources this rule applies to. '*' represents all resources.
 	Resources []string `json:"resources"`
 
-	// Operations which can be executed on the selected resources. Only GET and
-	// LIST are supported. When omitted, both operations are enabled. LIST also
-	// enables GET for backward compatibility with existing v1beta1 rules.
+	// Operations which can be executed on the selected resources. Local grants
+	// support List/Get; other operations require an outbound cluster. When omitted,
+	// List/Get are enabled. List also enables Get for v1beta1 compatibility.
 	// +kubebuilder:default:={"List","Get"}
 	Operations []ClusterResourceOperation `json:"operations,omitempty"`
 
 	// Select all cluster scoped resources with the given label selector.
 	// Defining a selector which does not match any resources is considered not selectable (eg. using operation NotExists).
-	Selector *metav1.LabelSelector `json:"selector"`
+	// Remote rules use native destination RBAC and do not support label selectors.
+	// +optional
+	Selector *metav1.LabelSelector `json:"selector,omitempty"`
 }

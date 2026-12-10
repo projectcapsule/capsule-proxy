@@ -24,6 +24,7 @@ vars:
   BUILD_DATE:
     sh: git log -1 --format=%cI
   KIND_CLUSTER: '{{.KIND_CLUSTER | default "capsule"}}'
+  OUTBOUND_CLUSTER: '{{.OUTBOUND_CLUSTER | default (printf "%s-outbound" .KIND_CLUSTER)}}'
   CHART_CLUSTER: '{{.CHART_CLUSTER | default "capsule-charts"}}'
   KIND_NODE_IMAGE: '{{.KIND_NODE_IMAGE | default "kindest/node:v1.37.0"}}'
   CAPSULE_PROXY_MODE: '{{.CAPSULE_PROXY_MODE | default "https"}}'
@@ -305,6 +306,7 @@ tasks:
     desc: Provision a disposable cluster, install dependencies and run e2e tests (CI runs the full suite).
     env:
       KIND_CLUSTER: '{{.KIND_CLUSTER}}'
+      OUTBOUND_CLUSTER: '{{.OUTBOUND_CLUSTER}}'
       KIND_NODE_IMAGE: '{{.KIND_NODE_IMAGE}}'
       IMG: '{{.IMG}}'
       IMAGE_PLATFORM: '{{.IMAGE_PLATFORM}}'
@@ -318,21 +320,56 @@ tasks:
           echo "Cluster $KIND_CLUSTER already exists" >&2
           exit 1
         fi
+        outbound_selected=false
+        case "$E2E_ARGS" in
+          ""|*outbound*|*Outbound*) outbound_selected=true ;;
+        esac
+        if "$outbound_selected" && grep -Fxq "$OUTBOUND_CLUSTER" <<< "$clusters"; then
+          echo "Cluster $OUTBOUND_CLUSTER already exists" >&2
+          exit 1
+        fi
         task e2e:check-runner
         task image:build
         scratch=$(mktemp -d)
         export KUBECONFIG="$scratch/kubeconfig"
+        outbound_created=false
         cleanup() {
           result=$?
           if [[ "$result" -ne 0 ]]; then task e2e:logs || true; fi
+          if "$outbound_created"; then
+            if [[ "$result" -ne 0 ]]; then kind export logs --name "$OUTBOUND_CLUSTER" dist/e2e/outbound-kind || true; fi
+            kind delete cluster --name "$OUTBOUND_CLUSTER" || result=$?
+          fi
           task e2e:destroy || result=$?
           rm -rf "$scratch"
           exit "$result"
         }
         trap cleanup EXIT
         task e2e:build
+        if "$outbound_selected"; then
+          export E2E_OUTBOUND_KUBECONFIG="$scratch/outbound.kubeconfig"
+          export E2E_OUTBOUND_PROXY_KUBECONFIG="$scratch/outbound-proxy.kubeconfig"
+          outbound_created=true
+          task e2e:outbound
+        fi
         task e2e:install
         task e2e:exec
+
+  e2e:outbound:
+    desc: Prepare a second Kubernetes cluster and kubeconfigs for outbound routing tests.
+    env:
+      OUTBOUND_CLUSTER: '{{.OUTBOUND_CLUSTER}}'
+      KIND_NODE_IMAGE: '{{.KIND_NODE_IMAGE}}'
+    cmds:
+      - |
+        : "${E2E_OUTBOUND_KUBECONFIG:?Set a private output path for the runner kubeconfig}"
+        : "${E2E_OUTBOUND_PROXY_KUBECONFIG:?Set a private output path for the proxy kubeconfig}"
+        install -m 600 /dev/null "$E2E_OUTBOUND_KUBECONFIG"
+        kind create cluster --name "$OUTBOUND_CLUSTER" --image "$KIND_NODE_IMAGE" \
+          --kubeconfig "$E2E_OUTBOUND_KUBECONFIG" --wait=120s --retain
+        install -m 600 "$E2E_OUTBOUND_KUBECONFIG" "$E2E_OUTBOUND_PROXY_KUBECONFIG"
+        node_ip=$(docker inspect "$OUTBOUND_CLUSTER-control-plane" | jq -r '.[0].NetworkSettings.Networks | to_entries[0].value.IPAddress')
+        kubectl --kubeconfig="$E2E_OUTBOUND_PROXY_KUBECONFIG" config set-cluster "kind-$OUTBOUND_CLUSTER" --server="https://$node_ip:6443"
 
   e2e:build:
     desc: Create the e2e Kind cluster (switches the current context unless KUBECONFIG is set).

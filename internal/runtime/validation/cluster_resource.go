@@ -195,6 +195,12 @@ func validateDiscoveredClusterResource(
 	return errors.Join(errs...)
 }
 
+// ValidateDiscoveredResource reuses discovery-backed kind and verb validation
+// for an outbound resource after its destination and scope have been resolved.
+func ValidateDiscoveredResource(fieldPath string, resource DiscoveredClusterResource, operations []capsuleproxyv1beta1.ClusterResourceOperation) error {
+	return validateDiscoveredClusterResource(fieldPath, resource.APIGroup, resource.Resource, resource, operations)
+}
+
 func validateClusterResourceOperations(
 	fieldPath string,
 	clusterResource capsuleproxyv1beta1.ClusterResource,

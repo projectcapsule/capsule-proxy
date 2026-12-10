@@ -11,12 +11,34 @@ import (
 
 // GlobalProxySettingsSpec defines the desired state of GlobalProxySettings.
 type GlobalProxySettingsSpec struct {
+	// Cluster selects an outbound Kubernetes cluster. Omitted means the local cluster.
+	// Remote rules route cluster-scoped requests and always require destination RBAC.
+	// +optional
+	Cluster *ProxyCluster `json:"cluster,omitempty"`
 	// Subjects that should receive additional permissions.
 	// The subjects are selected based on the oncoming requests. They don't have to relate to an existing tenant.
 	// By default, callers must be recognized as Capsule identities.
 	// Set --require-capsule-user=false to also allow authenticated non-Capsule subjects.
 	// +kubebuilder:validation:MinItems=1
 	Rules []GlobalSubjectSpec `json:"rules"`
+}
+
+// ProxyCluster identifies the credentials used to connect to an outbound cluster.
+type ProxyCluster struct {
+	Kubeconfig KubeconfigSecretReference `json:"kubeconfig"`
+}
+
+// KubeconfigSecretReference selects an inline kubeconfig in a local Secret.
+// Executable credential plugins and references to local files are not supported.
+type KubeconfigSecretReference struct {
+	// +kubebuilder:validation:MinLength=1
+	SecretName string `json:"secretName"`
+	// +kubebuilder:validation:MinLength=1
+	SecretNamespace string `json:"secretNamespace"`
+	// +kubebuilder:default=kubeconfig
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	SecretKey string `json:"secretKey,omitempty"`
 }
 
 type GlobalSubjectSpec struct {
