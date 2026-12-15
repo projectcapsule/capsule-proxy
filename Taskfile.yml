@@ -201,6 +201,38 @@ tasks:
     cmds:
       - go run . {{.CLI_ARGS}}
 
+  tools:image-export:
+    internal: true
+    desc: Install pinned ko for the isolated release build.
+    status:
+      - test -x "{{.ROOT_DIR}}/bin/release/ko"
+    env:
+      GOBIN: '{{.ROOT_DIR}}/bin/release'
+    cmds:
+      - go install github.com/google/ko@v0.19.1
+
+  image:export:
+    desc: Export the multi-platform OCI image and native SBOMs without publishing.
+    deps: [tools:image-export]
+    env:
+      LD_FLAGS: '{{.LD_FLAGS}}'
+      EXPORT_DIR: '{{.EXPORT_DIR | default (printf "%s/dist/images/capsule-proxy" .ROOT_DIR)}}'
+      KO_DOCKER_REPO: '{{.KO_DOCKER_REPO | default .CAPSULE_PROXY_IMG}}'
+      KO_TAGS: '{{.KO_TAGS | default .VERSION}}'
+      PLATFORMS: '{{.PLATFORMS}}'
+    cmds:
+      - |
+        if [[ -e "$EXPORT_DIR/image" || -e "$EXPORT_DIR/sbom" ]]; then
+          echo 'Use a fresh EXPORT_DIR for each image export.' >&2
+          exit 1
+        fi
+        mkdir -p .task "$EXPORT_DIR/sbom"
+        staging=.task/ko-export-capsule-proxy
+        mkdir "$staging"
+        trap 'rm -rf -- "$staging"' EXIT
+        "{{.ROOT_DIR}}/bin/release/ko" build . --bare --tags="$KO_TAGS" --push=false --platform="$PLATFORMS" --oci-layout-path="$staging/image" --sbom-dir="$EXPORT_DIR/sbom"
+        mv -- "$staging/image" "$EXPORT_DIR/image"
+
   image:build:
     desc: Build the proxy image locally without publishing.
     aliases: [ko-build-all, ko-build-capsule-proxy]

@@ -11,20 +11,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  publish-images:
+  scan:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-      packages: write
-      id-token: write
-    outputs:
-      capsule-digest: ${{ steps.publish-capsule.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
       - name: Run Trivy vulnerability (Repo)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -33,36 +28,18 @@ jobs:
           format: 'sarif'
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
-      - name: Install Cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-      - name: Authenticate registry
-        env:
-          REGISTRY_USERNAME: ${{ github.actor }}
-          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        run: devbox run -- task registry:login
-      - name: Publish Capsule Proxy
-        id: publish-capsule
-        env:
-          VERSION: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository_owner }}/capsule-proxy
-        run: |
-          ref=$(devbox run -- task image:push)
-          if [[ ! "$ref" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]]; then
-            echo 'Expected one immutable published image reference' >&2
-            exit 1
-          fi
-          printf 'digest=%s\n' "${ref##*@}" >> "$GITHUB_OUTPUT"
-          IMAGE_REF="$ref" devbox run -- task image:sign
-  generate-capsule-provenance:
-    needs: publish-images
+  release:
+    needs: scan
     permissions:
-      id-token: write   # To sign the provenance.
-      packages: write   # To upload assets to release.
-      actions: read     # To read the workflow path.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0 # zizmor: ignore[unpinned-uses]
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: projectcapsule/github-actions/.github/workflows/release-ko.yml@0d1ac31880779ee0db1764e9bff77400d1a51dd9
     with:
+      component: capsule-proxy
       image: ghcr.io/${{ github.repository_owner }}/capsule-proxy
-      digest: "${{ needs.publish-images.outputs.capsule-digest }}"
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
+      taskfile-target: image:export
+      platforms: linux/amd64,linux/arm64
+      image-tag: ${{ github.ref_name }}
+      sign-image: true
