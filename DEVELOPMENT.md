@@ -61,6 +61,30 @@ it and image tags include it. Prereleases use `charts/prereleases/capsule-proxy`
 for the OCI chart and `prereleases/capsule-proxy` for the image; releases use
 `charts/capsule-proxy` and `enterprise/capsule-proxy`, respectively.
 
+## Public image and chart releases
+
+PR image checks call the pinned `build-ko.yml` workflow in
+[the central actions repository](https://github.com/projectcapsule/github-actions).
+Tag releases use `release-ko.yml` and `release-helm.yml`, with a read-only build
+and a fresh publisher for signing and GitHub artifact attestations. The Pages chart
+repository is still published separately. Image tags retain the leading `v` used
+by the Helm templates through the central `image-tag` input.
+
+The export target builds Linux amd64/arm64 images, matching the platforms provided
+by the current static ko base. It cross-compiles natively and does not use QEMU.
+To exercise the export without publishing:
+
+```sh
+task image:export VERSION=v0.16.0 PLATFORMS=linux/amd64,linux/arm64
+```
+
+Use a fresh `EXPORT_DIR`; its default is `dist/images/capsule-proxy`. The output
+contains the OCI layout in `image/` and native ko SPDX files in `sbom/`. Pinned ko
+is installed under `bin/release/`, so the central build needs Go and Task rather
+than the full Devbox environment. No dedicated export script is maintained.
+See [artifact verification](SECURITY.md#verify-build-provenance) for the approved
+builder/source checks, registry signatures, archive bundles, and native SBOMs.
+
 ## Tests
 
 Run `task test` for unit tests with the race detector, or `task test:cli` for CLI

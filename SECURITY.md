@@ -49,61 +49,119 @@ Response times could be affected by weekends, holidays, breaks or time zone diff
 
 [Maintainers](./github/maintainers.yaml) of this project are responsible for the security of the project as outlined in this policy.
 
-# Release Artifacts
+# Release artifacts
 
-[See all the available artifacts](https://github.com/orgs/projectcapsule/packages?repo_name=capsule-proxy)
+New releases publish the image at `ghcr.io/projectcapsule/capsule-proxy` and
+the OCI Helm chart at `ghcr.io/projectcapsule/charts/capsule-proxy`. See the
+[published packages](https://github.com/orgs/projectcapsule/packages?repo_name=capsule-proxy).
 
-## Verifing
+## Verify build provenance
 
-To verify artifacts you need to have [cosign installed](https://github.com/sigstore/cosign#installation). This guide assumes you are using v2.x of cosign. All of the signatures are created using [keyless signing](https://docs.sigstore.dev/verifying/verify/#keyless-verification-using-openid-connect).
+Current image and Helm release workflows call reviewed, SHA-pinned reusable
+builders in `projectcapsule/github-actions`. An unprivileged job builds the image
+or packages the chart; a fresh job validates, publishes, signs, and attests it.
+The publisher executes only central code and has exclusive access to signing
+credentials. The official GitHub attestation action generates the standard SLSA v1 predicate.
+See the [builder trust model](https://github.com/projectcapsule/github-actions/blob/main/release-builder/README.md).
 
-To verify the signature of the docker image, run the following command. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule-proxy/pkgs/container/capsule-proxy):
+This design implements the isolation and provenance controls for SLSA Build Level
+3. Validate the GitHub-hosted release and consumer policy before claiming Level 3
+for its artifacts. The scope is images and OCI charts produced by these builders;
+the separate GoReleaser binary workflow has its own signing process.
 
-    cosign verify ghcr.io/projectcapsule/capsule-proxy:<release_tag> \
-      --certificate-identity-regexp="https://github.com/projectcapsule/capsule-proxy/.github/workflows/docker-publish.yml@refs/tags/*" \
-      --certificate-oidc-issuer="https://token.actions.githubusercontent.com" | jq
+Install the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) and
+authenticate to GitHub and GHCR as required. Set the following from independently
+trusted release information:
 
-To verify the signature of the helm image, run the following command. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule/pkgs/container/charts%2Fcapsule):
+- `IMAGE_DIGEST` and `CHART_DIGEST`: published `sha256:...` digests.
+- `SOURCE_COMMIT`: the full source commit referenced by the release tag.
+- `BUILDER_COMMIT`: the full reviewed central workflow commit pinned in the
+  release's `docker-publish.yml` and `helm-publish.yml`.
 
-    cosign verify ghcr.io/projectcapsule/charts/capsule-proxy:<release_tag> \
-      --certificate-identity-regexp="https://github.com/projectcapsule/capsule-proxy/.github/workflows/helm-publish.yml@refs/tags/*" \
-      --certificate-oidc-issuer="https://token.actions.githubusercontent.com" | jq
+For the proxy image:
 
-
-## Verifying Provenance
-
-Capsule creates and attests to the provenance of its builds using the [SLSA standard](https://slsa.dev/spec/v0.2/provenance) and meets the [SLSA Level 3](https://slsa.dev/spec/v0.1/levels) specification. The attested provenance may be verified using the cosign tool.
-
-Verify the provenance of the docker image. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule-proxy/pkgs/container/capsule-proxy)
-
-```bash
-cosign verify-attestation --type slsaprovenance \
-  --certificate-identity-regexp="https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@refs/tags/*" \
-  --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
-  ghcr.io/projectcapsule/capsule-proxy:<release_tag> | jq .payload -r | base64 --decode | jq
+```sh
+gh attestation verify "oci://ghcr.io/projectcapsule/capsule-proxy@$IMAGE_DIGEST" \
+  --repo projectcapsule/capsule-proxy \
+  --signer-workflow projectcapsule/github-actions/.github/workflows/release-ko.yml \
+  --signer-digest "$BUILDER_COMMIT" \
+  --source-digest "$SOURCE_COMMIT" \
+  --deny-self-hosted-runners
 ```
 
-Verify the provenance of the helm image. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule-proxy/pkgs/container/charts%2Fcapsule-proxy)
+For its Helm chart:
 
-```bash
-cosign verify-attestation --type slsaprovenance \
-  --certificate-identity-regexp="https://github.com/slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@refs/tags/*" \
-  --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
-  ghcr.io/projectcapsule/charts/capsule-proxy:<release_tag> | jq .payload -r | base64 --decode | jq
+```sh
+gh attestation verify "oci://ghcr.io/projectcapsule/charts/capsule-proxy@$CHART_DIGEST" \
+  --repo projectcapsule/capsule-proxy \
+  --signer-workflow projectcapsule/github-actions/.github/workflows/release-helm.yml \
+  --signer-digest "$BUILDER_COMMIT" \
+  --source-digest "$SOURCE_COMMIT" \
+  --deny-self-hosted-runners
 ```
 
-## Software Bill of Materials (SBOM)
+These checks require the
+approved builder identity, revision, and source commit. Use verification JSON to
+also enforce the expected build type and external parameters when applying a
+stricter deployment policy. Verification of a signature alone does not enforce
+these builder requirements.
 
-An SBOM (Software Bill of Materials) in CycloneDX JSON format is published for each release, including pre-releases.
+## Verify image and chart signatures
 
-To inspect the SBOM of the docker image, run the following command. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule-proxy/pkgs/container/capsule-proxy):
+The builders also sign immutable registry references using keyless Cosign. For
+an image:
 
-    COSIGN_REPOSITORY=ghcr.io/projectcapsule/capsule-proxy cosign download sbom ghcr.io/projectcapsule/capsule-proxy:<release_tag>
+```sh
+cosign verify "ghcr.io/projectcapsule/capsule-proxy@$IMAGE_DIGEST" \
+  --certificate-identity "https://github.com/projectcapsule/github-actions/.github/workflows/release-ko.yml@$BUILDER_COMMIT" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  -a repo=projectcapsule/capsule-proxy -a "ref=$SOURCE_COMMIT"
+```
 
-To inspect the SBOM of the helm image, run the following command. Replace `<release_tag>` with an [available release tag](https://github.com/projectcapsule/capsule-proxy/pkgs/container/charts%2Fcapsule-proxy):
+For a chart, use its chart reference/digest and `release-helm.yml` in the
+certificate identity. See [Cosign verification](https://docs.sigstore.dev/cosign/verifying/verify/).
 
-    COSIGN_REPOSITORY=ghcr.io/projectcapsule/charts/capsule-proxy cosign download sbom ghcr.io/projectcapsule/charts/capsule-proxy:<release_tag>
+## Verify release archives
 
+GoReleaser publishes a `.sigstore.json` bundle alongside each signed archive and
+checksum file. Download the artifact and its matching bundle, and set `VERSION`
+to the release version without the leading `v`. For a Linux arm64 archive:
+
+```sh
+ARCHIVE="capsule-proxy_${VERSION}_linux_arm64.tar.gz"
+cosign verify-blob --bundle "$ARCHIVE.sigstore.json" \
+  --certificate-identity "https://github.com/projectcapsule/capsule-proxy/.github/workflows/releaser.yml@refs/tags/v$VERSION" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "$ARCHIVE"
+```
+
+The bundle includes the signature, signing certificate, and verification
+material. Use Cosign 3 or newer for this format.
+
+## Native image SBOMs
+
+ko generates native SPDX JSON documents for the multi-platform image index and
+each platform image. CI retains the files as `sbom-capsule-proxy` workflow artifacts
+and attaches them at `sha256-<image-digest>.sbom` tags in the image repository.
+For example, with `crane` and `jq` installed:
+
+```sh
+IMAGE_NAME=ghcr.io/projectcapsule/capsule-proxy
+SBOM_TAG="$IMAGE_NAME:sha256-${IMAGE_DIGEST#sha256:}.sbom"
+SBOM_LAYER=$(crane manifest "$SBOM_TAG" | jq -er '.layers[0].digest')
+crane blob "$IMAGE_NAME@$SBOM_LAYER" | jq
+```
+
+The index SBOM identifies the per-platform images. Their SBOMs use the same tag
+format with the corresponding platform image digest.
+
+## Earlier releases
+
+Existing SLSA generator provenance remains valid. Releases predating the new
+builders retain their original signing identity, provenance format, and SBOM
+format, and may use the former `peak-scale` namespace. Consult `SECURITY.md` at
+that release tag for its verification commands; new GitHub attestations use
+`gh attestation verify`.
 
 # Credits
 

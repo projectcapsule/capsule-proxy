@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check secret
         id: checksecret
-        uses: ./.github/actions/exists
+        uses: projectcapsule/github-actions/exists@CENTRAL_KO_COMMIT
         with:
           value: ${{ secrets.FOSSA_API_KEY }}
       - name: "Run FOSSA Scan"
@@ -76,7 +76,7 @@ jobs:
         run: devbox run -- task test
       - name: Check secret
         id: checksecret
-        uses: ./.github/actions/exists
+        uses: projectcapsule/github-actions/exists@CENTRAL_KO_COMMIT
         with:
           value: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload Report to Codecov

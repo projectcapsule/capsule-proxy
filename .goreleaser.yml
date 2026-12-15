@@ -1,7 +1,6 @@
 version: 2
 project_name: capsule-proxy
 env:
-  - COSIGN_EXPERIMENTAL=true
   - GO111MODULE=on
 before:
   hooks:
