@@ -35,7 +35,7 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    uses: projectcapsule/github-actions/.github/workflows/release-ko.yml@CENTRAL_KO_COMMIT
+    uses: projectcapsule/github-actions/.github/workflows/release-ko.yml@0d1ac31880779ee0db1764e9bff77400d1a51dd9
     with:
       component: capsule-proxy
       image: ghcr.io/${{ github.repository_owner }}/capsule-proxy

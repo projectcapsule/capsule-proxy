@@ -44,7 +44,7 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    uses: projectcapsule/github-actions/.github/workflows/release-helm.yml@CENTRAL_KO_COMMIT
+    uses: projectcapsule/github-actions/.github/workflows/release-helm.yml@0d1ac31880779ee0db1764e9bff77400d1a51dd9
     with:
       chart-name: capsule-proxy
       chart-path: charts/capsule-proxy
