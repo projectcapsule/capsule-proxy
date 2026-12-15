@@ -73,7 +73,7 @@ func TestGlobalAccessListenerRuntimeWiring(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			filter, err := NewKubeFilter(listener, nil, f.filter.gates, nil, f.client, globalAccessManager{cl: f.client})
+			filter, err := NewKubeFilter(listener, probeServerOptions{}, f.filter.gates, nil, f.client, globalAccessManager{cl: f.client})
 			if err != nil {
 				t.Fatal(err)
 			}

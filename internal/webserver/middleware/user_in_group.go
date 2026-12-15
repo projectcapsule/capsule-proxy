@@ -4,6 +4,7 @@
 package middleware
 
 import (
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"regexp"
@@ -22,7 +23,7 @@ import (
 	weberrors "github.com/projectcapsule/capsule-proxy/internal/webserver/errors"
 )
 
-func CheckUserInIgnoredIdentityMiddleware(client client.Writer, log logr.Logger, claim string, authTypes []req.AuthType, ignoredUsernames, ignoredUserGroups sets.Set[string], ignoredImpersonationGroups []string, impersonationGroupsRegexp *regexp.Regexp, skipImpersonationReview bool, xfcc_header string, fn func(writer http.ResponseWriter, request *http.Request)) mux.MiddlewareFunc {
+func CheckUserInIgnoredIdentityMiddleware(client client.Writer, log logr.Logger, claim string, authTypes []req.AuthType, ignoredUsernames, ignoredUserGroups sets.Set[string], ignoredImpersonationGroups []string, impersonationGroupsRegexp *regexp.Regexp, skipImpersonationReview bool, xfcc_header string, clientCAs *x509.CertPool, fn func(writer http.ResponseWriter, request *http.Request)) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			if ignoredUsernames.Len() == 0 && ignoredUserGroups.Len() == 0 {
@@ -31,7 +32,7 @@ func CheckUserInIgnoredIdentityMiddleware(client client.Writer, log logr.Logger,
 				return
 			}
 
-			request, user, groups, err := req.ResolveUserAndGroups(request, authTypes, claim, client, ignoredImpersonationGroups, impersonationGroupsRegexp, skipImpersonationReview, xfcc_header)
+			request, user, groups, err := req.ResolveUserAndGroups(request, authTypes, claim, client, ignoredImpersonationGroups, impersonationGroupsRegexp, skipImpersonationReview, xfcc_header, clientCAs)
 			if err != nil {
 				log.Error(err, "Cannot retrieve username and group from request")
 				handleResolveUserAndGroupsError(writer, err)
@@ -55,10 +56,10 @@ func identityIsIgnored(username string, groups []string, ignoredUsernames, ignor
 	return ignoredUsernames.Has(username) || slices.ContainsFunc(groups, ignoredUserGroups.Has)
 }
 
-func CheckUserInCapsuleGroupMiddleware(client client.Writer, ownerReader client.Reader, log logr.Logger, claim string, authTypes []req.AuthType, ignoredImpersonationGroups []string, impersonationGroupsRegexp *regexp.Regexp, skipImpersonationReview bool, xfcc_header string, impersonate func(http.ResponseWriter, *http.Request)) mux.MiddlewareFunc {
+func CheckUserInCapsuleGroupMiddleware(client client.Writer, ownerReader client.Reader, log logr.Logger, claim string, authTypes []req.AuthType, ignoredImpersonationGroups []string, impersonationGroupsRegexp *regexp.Regexp, skipImpersonationReview bool, xfcc_header string, clientCAs *x509.CertPool, impersonate func(http.ResponseWriter, *http.Request)) mux.MiddlewareFunc {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			request, user, groups, err := req.ResolveUserAndGroups(request, authTypes, claim, client, ignoredImpersonationGroups, impersonationGroupsRegexp, skipImpersonationReview, xfcc_header)
+			request, user, groups, err := req.ResolveUserAndGroups(request, authTypes, claim, client, ignoredImpersonationGroups, impersonationGroupsRegexp, skipImpersonationReview, xfcc_header, clientCAs)
 			if err != nil {
 				log.Error(err, "Cannot retrieve username and group from request")
 				handleResolveUserAndGroupsError(writer, err)

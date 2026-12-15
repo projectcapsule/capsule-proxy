@@ -9,6 +9,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -464,7 +465,7 @@ func (c *cliReviews) Create(_ context.Context, obj client.Object, _ ...client.Cr
 func cliRequest(t *testing.T, c *cliOptions, r *http.Request, writer client.Writer) request.Request {
 	t.Helper()
 	o := cliListener(t, c)
-	return request.NewHTTP(r, o.AuthTypes(), o.PreferredUsernameClaim(), writer, o.IgnoredImpersonationsGroups(), o.ImpersonationGroupsRegexp(), o.SkipImpersonationReview(), o.XFCCHeader())
+	return request.NewHTTP(r, o.AuthTypes(), o.PreferredUsernameClaim(), writer, o.IgnoredImpersonationsGroups(), o.ImpersonationGroupsRegexp(), o.SkipImpersonationReview(), o.XFCCHeader(), nil)
 }
 
 func TestCLIAuthenticationPrecedenceAndHeader(t *testing.T) {
@@ -494,9 +495,15 @@ func TestCLIAuthenticationPrecedenceAndHeader(t *testing.T) {
 			r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}
 			r.Header.Set("Authorization", "Bearer test-token")
 			if tt.header != "" {
-				r.Header.Set(tt.header, "Cert=\""+url.QueryEscape(string(certPEM))+"\"")
+				r.Header.Set(tt.header, fmt.Sprintf("Hash=%x;Cert=\"%s\"", sha256.Sum256(cert.Raw), url.QueryEscape(string(certPEM))))
 			}
-			username, _, err := cliRequest(t, parseCLI(t, tt.args...), r, &cliReviews{}).GetUserAndGroups()
+			c := parseCLI(t, tt.args...)
+			o := cliListener(t, c)
+			server, err := options.NewServer(false, 9001, "", "", &rest.Config{TLSClientConfig: rest.TLSClientConfig{CAData: certPEM}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			username, _, err := request.NewHTTP(r, o.AuthTypes(), o.PreferredUsernameClaim(), &cliReviews{}, o.IgnoredImpersonationsGroups(), o.ImpersonationGroupsRegexp(), o.SkipImpersonationReview(), o.XFCCHeader(), server.GetCertificateAuthorityPool()).GetUserAndGroups()
 			if tt.want == "" {
 				if err == nil {
 					t.Fatal("authentication unexpectedly succeeded")
@@ -560,7 +567,7 @@ func TestCLIIgnoredIdentities(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			o := cliListener(t, parseCLI(t, tt.args...))
 			bypassed := false
-			handler := middleware.CheckUserInIgnoredIdentityMiddleware(&cliReviews{}, logr.Discard(), o.PreferredUsernameClaim(), o.AuthTypes(), sets.New(o.IgnoredUsernames()...), sets.New(o.IgnoredGroupNames()...), o.IgnoredImpersonationsGroups(), o.ImpersonationGroupsRegexp(), o.SkipImpersonationReview(), o.XFCCHeader(), func(http.ResponseWriter, *http.Request) { bypassed = true })(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			handler := middleware.CheckUserInIgnoredIdentityMiddleware(&cliReviews{}, logr.Discard(), o.PreferredUsernameClaim(), o.AuthTypes(), sets.New(o.IgnoredUsernames()...), sets.New(o.IgnoredGroupNames()...), o.IgnoredImpersonationsGroups(), o.ImpersonationGroupsRegexp(), o.SkipImpersonationReview(), o.XFCCHeader(), nil, func(http.ResponseWriter, *http.Request) { bypassed = true })(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 			r := httptest.NewRequest(http.MethodGet, "/api/v1/pods", nil)
 			r.Header.Set("Authorization", "Bearer test-token")
 			response := httptest.NewRecorder()

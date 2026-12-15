@@ -5,6 +5,7 @@ package request
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"fmt"
 	h "net/http"
@@ -40,6 +41,7 @@ type http struct {
 	client                     client.Writer
 
 	xfcc_header string
+	clientCAs   *x509.CertPool
 }
 
 func NewHTTP(
@@ -51,6 +53,7 @@ func NewHTTP(
 	impersonationGroupsRegexp *regexp.Regexp,
 	skipImpersonationReview bool,
 	xfcc_header string,
+	clientCAs *x509.CertPool,
 ) Request {
 	return &http{
 		Request:                    request,
@@ -61,6 +64,7 @@ func NewHTTP(
 		impersonationGroupsRegexp:  impersonationGroupsRegexp,
 		skipImpersonationReview:    skipImpersonationReview,
 		xfcc_header:                xfcc_header,
+		clientCAs:                  clientCAs,
 	}
 }
 
@@ -73,6 +77,7 @@ func ResolveUserAndGroups(
 	impersonationGroupsRegexp *regexp.Regexp,
 	skipImpersonationReview bool,
 	xfcc_header string,
+	clientCAs *x509.CertPool,
 ) (*h.Request, string, []string, error) {
 	if cachedUsername, cachedGroups, ok := cachedUserAndGroups(request.Context()); ok {
 		return request, cachedUsername, cachedGroups, nil
@@ -87,6 +92,7 @@ func ResolveUserAndGroups(
 		impersonationGroupsRegexp,
 		skipImpersonationReview,
 		xfcc_header,
+		clientCAs,
 	)
 
 	username, groups, err := proxyRequest.GetUserAndGroups()

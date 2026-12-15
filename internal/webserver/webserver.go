@@ -6,6 +6,7 @@ package webserver
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -149,6 +150,7 @@ func NewKubeFilter(
 		scheme:                     scheme,
 		trustedProxyCIDRs:          opts.TrustedProxyCIDRs(),
 		xfcc_header:                opts.XFCCHeader(),
+		clientCAs:                  srv.GetCertificateAuthorityPool(),
 	}, nil
 }
 
@@ -173,6 +175,7 @@ type kubeFilter struct {
 	roleBindingsReflector      *controllers.RoleBindingReflector
 	gates                      featuregate.FeatureGate
 	xfcc_header                string
+	clientCAs                  *x509.CertPool
 	trustedProxyCIDRs          []*net.IPNet
 
 	managerReader, reader client.Reader
@@ -445,7 +448,7 @@ func (n *kubeFilter) authorizationMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header)
+		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs)
 		if err != nil {
 			n.handleResolveUserAndGroupsError(writer, err)
 
@@ -569,7 +572,7 @@ func (n *kubeFilter) handleRequest(request *http.Request, selector labels.Select
 }
 
 func (n *kubeFilter) impersonateHandler(writer http.ResponseWriter, request *http.Request) {
-	request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header)
+	request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs)
 	if err != nil {
 		msg := "cannot retrieve user and group"
 
@@ -711,7 +714,7 @@ func (n *kubeFilter) registerModule(root *mux.Router, mod modules.Module) {
 	sr.Use(
 		middleware.CheckPaths(n.log, n.allowedPaths, n.impersonateHandler),
 		middleware.CheckJWTMiddleware(n.writer),
-		middleware.CheckUserInIgnoredIdentityMiddleware(n.writer, n.log, n.usernameClaimField, n.authTypes, n.ignoredUsernames, n.ignoredUserGroups, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.impersonateHandler),
+		middleware.CheckUserInIgnoredIdentityMiddleware(n.writer, n.log, n.usernameClaimField, n.authTypes, n.ignoredUsernames, n.ignoredUserGroups, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs, n.impersonateHandler),
 	)
 
 	if !n.capsuleAvailable {
@@ -744,14 +747,14 @@ func (n *kubeFilter) registerModule(root *mux.Router, mod modules.Module) {
 		fallback = n.globalProxyHandler(globalMod)
 	}
 
-	sr.Use(middleware.CheckUserInCapsuleGroupMiddleware(n.writer, n.managerReader, n.log, n.usernameClaimField, n.authTypes, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, fallback))
+	sr.Use(middleware.CheckUserInCapsuleGroupMiddleware(n.writer, n.managerReader, n.log, n.usernameClaimField, n.authTypes, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs, fallback))
 	sr.HandleFunc("", n.moduleHandler(mod))
 }
 
 // moduleHandler shares identity and ownership snapshots prepared by middleware.
 func (n *kubeFilter) moduleHandler(mod modules.Module) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
-		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header)
+		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs)
 		if err != nil {
 			n.handleResolveUserAndGroupsError(writer, err)
 
@@ -782,6 +785,7 @@ func (n *kubeFilter) handleModule(writer http.ResponseWriter, request *http.Requ
 			n.impersonationGroupsRegexp,
 			n.skipImpersonationReview,
 			n.xfcc_header,
+			n.clientCAs,
 		))
 
 	switch {

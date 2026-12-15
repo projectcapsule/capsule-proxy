@@ -61,7 +61,7 @@ func (n *kubeFilter) globalProxyHandler(mod modules.Module) http.HandlerFunc {
 			}
 		}
 
-		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header)
+		request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs)
 		if err != nil {
 			n.handleResolveUserAndGroupsError(writer, err)
 
@@ -131,7 +131,7 @@ func (n *kubeFilter) globalReviewGetAllowed(ctx context.Context, proxyTenants []
 		httpRequest = mux.SetURLVars(httpRequest, map[string]string{resourceNameVar: attributes.Name})
 		mod := clusterscoped.GetResource(kind, n.reader, n.writer, path+"/{name}")
 
-		selector, err := mod.Handle(proxyTenants, req.NewHTTP(httpRequest, nil, "", nil, nil, nil, false, ""))
+		selector, err := mod.Handle(proxyTenants, req.NewHTTP(httpRequest, nil, "", nil, nil, nil, false, "", nil))
 		if err != nil {
 			if status, ok := errors.AsType[moduleerrors.Error](err); ok && status.Status().Code == http.StatusNotFound {
 				return false, nil

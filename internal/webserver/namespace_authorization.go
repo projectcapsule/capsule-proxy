@@ -58,7 +58,7 @@ func (n *kubeFilter) mutateNamespaceGetReview(ctx context.Context, proxyTenants 
 	httpRequest = mux.SetURLVars(httpRequest, map[string]string{resourceNameVar: attributes.Name})
 	// The context already carries the verified identity. Reflection reuses it
 	// without another TokenReview or impersonation review.
-	selector, err := n.namespaceGetModule.HandleReview(proxyTenants, request.NewHTTP(httpRequest, nil, "", nil, nil, nil, false, ""))
+	selector, err := n.namespaceGetModule.HandleReview(proxyTenants, request.NewHTTP(httpRequest, nil, "", nil, nil, nil, false, "", nil))
 	if err != nil {
 		review.Status.Allowed, review.Status.Denied = false, false
 		review.Status.Reason = err.Error()

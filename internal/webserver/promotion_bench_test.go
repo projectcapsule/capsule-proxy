@@ -115,11 +115,11 @@ func BenchmarkNamespacedListEmptyAccess(b *testing.B) {
 						sar.Status.Allowed = mode == "allowed"
 						return nil
 					}
-					resolved, _, _, err := request.ResolveUserAndGroups(promotionRequest(b.Context(), promotedUsername), f.filter.authTypes, "", f.filter.writer, nil, nil, false, "")
+					resolved, _, _, err := request.ResolveUserAndGroups(promotionRequest(b.Context(), promotedUsername), f.filter.authTypes, "", f.filter.writer, nil, nil, false, "", nil)
 					if err != nil {
 						b.Fatal(err)
 					}
-					proxyRequest := request.NewHTTP(resolved, f.filter.authTypes, "", f.filter.writer, nil, nil, false, "")
+					proxyRequest := request.NewHTTP(resolved, f.filter.authTypes, "", f.filter.writer, nil, nil, false, "", nil)
 					mod := namespaced.CatchAll(f.filter.writer, nil, "/api/v1/secrets", "", "v1", "secrets")
 					own := labels.Set{capsulemeta.ManagedByCapsuleLabel: "tenant-0"}
 					run := func() {

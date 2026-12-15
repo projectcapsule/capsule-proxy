@@ -37,6 +37,7 @@ task e2e:exec E2E_ARGS='--label-filter=namespaced'
 task e2e:exec E2E_ARGS='--label-filter=reflection'
 task e2e:exec E2E_ARGS='--label-filter=proxysetting-security'
 task e2e:exec E2E_ARGS='--label-filter=probes'
+task e2e:exec E2E_ARGS="--label-filter='xfcc || credentials'"
 task e2e:exec E2E_ARGS='--label-filter=global-access'
 task e2e:exec E2E_ARGS='--label-filter=namespace-global-rules'
 ```
@@ -53,6 +54,22 @@ User credential setup waits for each approved CSR to contain an issued
 certificate before reading it. Client certificates and keys are embedded in
 mode-0600 kubeconfigs. The `credentials` label checks these fixtures and exercises
 certificate-authenticated access and cross-tenant denials with two real tenants.
+
+The `xfcc` suite starts an isolated copy of the installed proxy with only XFCC
+authentication enabled and a custom header. It creates two tenants, verifies
+CA-issued owner certificates and cross-tenant denials, then rejects missing/empty
+hashes, mismatched hashes, and self-signed administrator certificates with and
+without matching hashes. Requests send no TLS client certificate or bearer token.
+It also records direct and proxied namespace GET latency for the same certificate
+identity; the proxy sample includes the Pod port-forward transport.
+
+XFCC requires both a nonempty SHA-256 `Hash` matching the DER `Cert` and a
+certificate valid for client authentication under the configured Kubernetes CA
+pool (the same pool used for incoming TLS client certificates). This applies to
+HTTP and HTTPS listeners. System roots and the forwarded certificate itself do
+not supply trust. A hash does not authenticate its sender: a trusted upstream
+proxy must verify client possession and replace caller-supplied XFCC headers;
+restrict direct access with `--trusted-proxy-cidrs`.
 
 The new `namespaced` and `reflection` suites generate unique tenant, namespace,
 role, and subject names and delete only their own fixtures. Tests wait for tenant

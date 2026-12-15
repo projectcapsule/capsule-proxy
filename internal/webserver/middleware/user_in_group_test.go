@@ -197,6 +197,7 @@ func TestCheckUserInIgnoredIdentityMiddleware(t *testing.T) {
 				nil,
 				false,
 				"X-Forwarded-Client-Cert",
+				nil,
 				func(http.ResponseWriter, *http.Request) { bypassed = true },
 			)
 			handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { continued = true }))

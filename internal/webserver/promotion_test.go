@@ -152,7 +152,7 @@ func newPromotionFixture(t testing.TB, tenants int, gate bool) *promotionFixture
 func (f *promotionFixture) setModule(mod modules.Module) {
 	next := f.filter.moduleHandler(mod)
 
-	f.handler = middleware.CheckUserInCapsuleGroupMiddleware(f.filter.writer, f.reader, logr.Discard(), "", f.filter.authTypes, nil, nil, false, "", func(w http.ResponseWriter, req *http.Request) {
+	f.handler = middleware.CheckUserInCapsuleGroupMiddleware(f.filter.writer, f.reader, logr.Discard(), "", f.filter.authTypes, nil, nil, false, "", nil, func(w http.ResponseWriter, req *http.Request) {
 		f.passed.Add(1)
 		f.filter.impersonateHandler(w, req)
 	})(next)

@@ -42,15 +42,31 @@ func (h http) processXFCC() (string, []string, error) {
 		return "", nil, NewErrUnauthorized("x-forwarded-client-cert missing Cert field")
 	}
 
+	hashValue := strings.TrimSpace(fields["Hash"])
+	if hashValue == "" {
+		return "", nil, NewErrUnauthorized("x-forwarded-client-cert missing Hash field")
+	}
+
 	cert, err := parseXFCCCert(certValue)
 	if err != nil {
 		return "", nil, NewErrUnauthorized(fmt.Sprintf("invalid forwarded client certificate: %v", err))
 	}
 
-	if hashValue, ok := fields["Hash"]; ok && hashValue != "" {
-		if err := verifyXFCCHash(cert, hashValue); err != nil {
-			return "", nil, NewErrUnauthorized(fmt.Sprintf("forwarded client certificate hash mismatch: %v", err))
-		}
+	if err := verifyXFCCHash(cert, hashValue); err != nil {
+		return "", nil, NewErrUnauthorized(fmt.Sprintf("forwarded client certificate hash mismatch: %v", err))
+	}
+
+	// Never fall back to system roots: only the configured client CA may
+	// vouch for Kubernetes usernames and groups in a forwarded certificate.
+	if h.clientCAs == nil {
+		return "", nil, NewErrUnauthorized("no trusted client certificate CA configured")
+	}
+
+	if _, err := cert.Verify(x509.VerifyOptions{
+		Roots:     h.clientCAs,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}); err != nil {
+		return "", nil, NewErrUnauthorized(fmt.Sprintf("cannot verify forwarded client certificate: %v", err))
 	}
 
 	username, groups := certIdentity(cert)

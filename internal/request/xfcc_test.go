@@ -4,8 +4,11 @@
 package request
 
 import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -18,12 +21,22 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	authenticationv1 "k8s.io/api/authentication/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestHTTP_processXFCC(t *testing.T) {
 	t.Parallel()
 
-	validCert := mustCreateTestCertificate(t, "alice", []string{"devs", "admins"})
+	ca := mustIssueTestCertificate(t, testCertificate{}, "client-ca", nil, func(c *x509.Certificate) {
+		c.IsCA = true
+		c.KeyUsage |= x509.KeyUsageCertSign
+	})
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	validCert := mustIssueTestCertificate(t, ca, "alice", []string{"devs", "admins"}, nil)
+	noUsername := mustIssueTestCertificate(t, ca, "", []string{"devs"}, nil)
 	validEncodedCert := url.QueryEscape(validCert.pem)
 	validHash := sha256Hex(validCert.cert.Raw)
 
@@ -90,7 +103,7 @@ func TestHTTP_processXFCC(t *testing.T) {
 			name:       "invalid url escape in cert",
 			headerName: "X-Forwarded-Client-Cert",
 			headerVals: []string{
-				`Cert="%ZZ"`,
+				`Hash=abc;Cert="%ZZ"`,
 			},
 			wantErr: "invalid forwarded client certificate",
 		},
@@ -98,7 +111,7 @@ func TestHTTP_processXFCC(t *testing.T) {
 			name:       "non pem cert",
 			headerName: "X-Forwarded-Client-Cert",
 			headerVals: []string{
-				`Cert="hello-world"`,
+				`Hash=abc;Cert="hello-world"`,
 			},
 			wantErr: "invalid forwarded client certificate: cert field is not valid PEM",
 		},
@@ -114,18 +127,17 @@ func TestHTTP_processXFCC(t *testing.T) {
 			name:       "certificate missing username",
 			headerName: "X-Forwarded-Client-Cert",
 			headerVals: []string{
-				`Cert="` + url.QueryEscape(mustCreateTestCertificate(t, "", []string{"devs"}).pem) + `"`,
+				`Hash=` + sha256Hex(noUsername.cert.Raw) + `;Cert="` + url.QueryEscape(noUsername.pem) + `"`,
 			},
 			wantErr: "forwarded client certificate does not contain a username",
 		},
 		{
-			name:       "valid cert without hash",
+			name:       "reject cert without hash",
 			headerName: "X-Forwarded-Client-Cert",
 			headerVals: []string{
 				`Cert="` + validEncodedCert + `"`,
 			},
-			wantUser:   "alice",
-			wantGroups: []string{"devs", "admins"},
+			wantErr: "x-forwarded-client-cert missing Hash field",
 		},
 		{
 			name:       "valid cert with hash",
@@ -149,7 +161,7 @@ func TestHTTP_processXFCC(t *testing.T) {
 			name:       "custom header name",
 			headerName: "X-Custom-XFCC",
 			headerVals: []string{
-				`Cert="` + validEncodedCert + `"`,
+				`Hash=` + validHash + `;Cert="` + validEncodedCert + `"`,
 			},
 			wantUser:   "alice",
 			wantGroups: []string{"devs", "admins"},
@@ -169,10 +181,14 @@ func TestHTTP_processXFCC(t *testing.T) {
 			h := http{
 				Request:     req,
 				xfcc_header: tt.headerName,
+				clientCAs:   roots,
 			}
 
 			gotUser, gotGroups, err := h.processXFCC()
 			if tt.wantErr != "" {
+				if gotUser != "" || len(gotGroups) != 0 {
+					t.Fatal("rejected certificate returned identity claims")
+				}
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tt.wantErr)
 				}
@@ -190,6 +206,125 @@ func TestHTTP_processXFCC(t *testing.T) {
 			}
 			if !reflect.DeepEqual(gotGroups, tt.wantGroups) {
 				t.Fatalf("expected groups %v, got %v", tt.wantGroups, gotGroups)
+			}
+		})
+	}
+}
+
+func TestXFCCCertificateTrust(t *testing.T) {
+	t.Parallel()
+
+	ca := mustIssueTestCertificate(t, testCertificate{}, "client-ca", nil, func(c *x509.Certificate) {
+		c.IsCA = true
+		c.KeyUsage |= x509.KeyUsageCertSign
+	})
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	valid := mustIssueTestCertificate(t, ca, "alice", []string{"tenant-a"}, nil)
+	for _, tc := range []struct {
+		name    string
+		issuer  testCertificate
+		modify  func(*x509.Certificate)
+		roots   *x509.CertPool
+		hash    string
+		wantErr string
+	}{
+		{name: "trusted client", issuer: ca, roots: roots, hash: "valid"},
+		{name: "missing hash", issuer: ca, roots: roots, wantErr: "missing Hash field"},
+		{name: "empty hash", issuer: ca, roots: roots, hash: `""`, wantErr: "missing Hash field"},
+		{name: "blank hash", issuer: ca, roots: roots, hash: `"   "`, wantErr: "missing Hash field"},
+		{name: "malformed hash", issuer: ca, roots: roots, hash: "xyz", wantErr: "hash mismatch"},
+		{name: "self-signed admin without hash", roots: roots, wantErr: "missing Hash field"},
+		{name: "self-signed admin with matching hash", roots: roots, hash: "valid", wantErr: "cannot verify"},
+		{name: "no configured CA", issuer: ca, hash: "valid", wantErr: "no trusted client certificate CA"},
+		{name: "empty CA pool", issuer: ca, roots: x509.NewCertPool(), hash: "valid", wantErr: "cannot verify"},
+		{name: "wrong CA", issuer: ca, roots: func() *x509.CertPool { p := x509.NewCertPool(); p.AddCert(valid.cert); return p }(), hash: "valid", wantErr: "cannot verify"},
+		{name: "expired", issuer: ca, roots: roots, hash: "valid", modify: func(c *x509.Certificate) { c.NotAfter = time.Now().Add(-time.Minute) }, wantErr: "expired"},
+		{name: "not yet valid", issuer: ca, roots: roots, hash: "valid", modify: func(c *x509.Certificate) { c.NotBefore = time.Now().Add(time.Minute) }, wantErr: "not yet valid"},
+		{name: "server authentication only", issuer: ca, roots: roots, hash: "valid", modify: func(c *x509.Certificate) { c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth} }, wantErr: "incompatible key usage"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cert := mustIssueTestCertificate(t, tc.issuer, "system:admin", []string{"system:masters"}, tc.modify)
+			hash := tc.hash
+			if hash == "valid" {
+				hash = sha256Hex(cert.cert.Raw)
+			}
+			r := httptest.NewRequest("GET", "/api/v1/namespaces", nil)
+			r.Header.Set("X-Forwarded-Client-Cert", `Cert="`+url.QueryEscape(cert.pem)+`"`)
+			if hash != "" {
+				r.Header.Set("X-Forwarded-Client-Cert", r.Header.Get("X-Forwarded-Client-Cert")+";Hash="+hash)
+			}
+			h := http{Request: r, xfcc_header: "X-Forwarded-Client-Cert", clientCAs: tc.roots}
+			username, groups, err := h.processXFCC()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || username != "" || len(groups) != 0 {
+					t.Fatalf("identity=%q/%v error=%v; want rejection containing %q", username, groups, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || username != "system:admin" || !reflect.DeepEqual(groups, []string{"system:masters"}) {
+				t.Fatalf("trusted identity=%q/%v error=%v", username, groups, err)
+			}
+		})
+	}
+}
+
+type xfccTokenReviews struct {
+	client.Writer
+	calls int
+}
+
+func (w *xfccTokenReviews) Create(_ context.Context, obj client.Object, _ ...client.CreateOption) error {
+	w.calls++
+	review := obj.(*authenticationv1.TokenReview)
+	review.Status.Authenticated = true
+	review.Status.User = authenticationv1.UserInfo{Username: "token-user", Groups: []string{"token-group"}}
+	return nil
+}
+
+func TestXFCCProviderOrderingAndRequestIdentityReuse(t *testing.T) {
+	t.Parallel()
+	ca := mustIssueTestCertificate(t, testCertificate{}, "client-ca", nil, func(c *x509.Certificate) {
+		c.IsCA = true
+		c.KeyUsage |= x509.KeyUsageCertSign
+	})
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	valid := mustIssueTestCertificate(t, ca, "alice", []string{"tenant-a"}, nil)
+	for _, tc := range []struct {
+		name    string
+		types   []AuthType
+		valid   bool
+		want    string
+		reviews int
+	}{
+		{"XFCC first", []AuthType{XForwardedClientCert, BearerToken}, true, "alice", 0},
+		{"token first", []AuthType{BearerToken, XForwardedClientCert}, true, "token-user", 1},
+		{"invalid XFCC falls back to token", []AuthType{XForwardedClientCert, BearerToken}, false, "token-user", 1},
+		{"invalid XFCC alone rejects", []AuthType{XForwardedClientCert}, false, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/api/v1/namespaces", nil)
+			header := `Cert="` + url.QueryEscape(valid.pem) + `"`
+			if tc.valid {
+				header += ";Hash=" + sha256Hex(valid.cert.Raw)
+			}
+			r.Header.Set("X-Forwarded-Client-Cert", header)
+			r.Header.Set("Authorization", "Bearer valid-token")
+			writer := &xfccTokenReviews{}
+			resolved, username, _, err := ResolveUserAndGroups(r, tc.types, "", writer, nil, nil, false, "X-Forwarded-Client-Cert", roots)
+			if username != tc.want || (err != nil) != (tc.want == "") || writer.calls != tc.reviews {
+				t.Fatalf("identity=%q error=%v reviews=%d", username, err, writer.calls)
+			}
+			if err != nil {
+				return
+			}
+			// A second resolver must reuse the validated identity, including XFCC,
+			// without consulting providers or performing another review.
+			_, cached, _, err := ResolveUserAndGroups(resolved, nil, "", nil, nil, nil, false, "", nil)
+			if err != nil || cached != username || writer.calls != tc.reviews {
+				t.Fatalf("cached identity=%q error=%v reviews=%d", cached, err, writer.calls)
 			}
 		})
 	}
@@ -651,14 +786,21 @@ func TestUnescapeQuoted(t *testing.T) {
 type testCertificate struct {
 	cert *x509.Certificate
 	pem  string
+	key  crypto.Signer
 }
 
-func mustCreateTestCertificate(t *testing.T, commonName string, organizations []string) testCertificate {
+func mustCreateTestCertificate(t testing.TB, commonName string, organizations []string) testCertificate {
 	t.Helper()
 
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	return mustIssueTestCertificate(t, testCertificate{}, commonName, organizations, nil)
+}
+
+func mustIssueTestCertificate(t testing.TB, issuer testCertificate, commonName string, organizations []string, modify func(*x509.Certificate)) testCertificate {
+	t.Helper()
+
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatalf("failed to generate RSA key: %v", err)
+		t.Fatalf("failed to generate key: %v", err)
 	}
 
 	template := &x509.Certificate{
@@ -671,7 +813,16 @@ func mustCreateTestCertificate(t *testing.T, commonName string, organizations []
 		BasicConstraintsValid: true,
 	}
 
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	if modify != nil {
+		modify(template)
+	}
+
+	parent, signingKey := issuer.cert, issuer.key
+	if parent == nil {
+		parent, signingKey = template, privateKey
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &privateKey.PublicKey, signingKey)
 	if err != nil {
 		t.Fatalf("failed to create certificate: %v", err)
 	}
@@ -689,10 +840,11 @@ func mustCreateTestCertificate(t *testing.T, commonName string, organizations []
 	return testCertificate{
 		cert: cert,
 		pem:  string(pemBytes),
+		key:  privateKey,
 	}
 }
 
-func mustSerialNumber(t *testing.T) *big.Int {
+func mustSerialNumber(t testing.TB) *big.Int {
 	t.Helper()
 
 	serial, err := rand.Int(rand.Reader, big.NewInt(1<<62))

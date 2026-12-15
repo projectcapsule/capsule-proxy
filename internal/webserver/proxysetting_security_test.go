@@ -158,7 +158,7 @@ func TestProxySettingCannotGrantClusterResources(t *testing.T) {
 					for _, tc := range cases {
 						t.Run(tc.name, func(t *testing.T) {
 							httpRequest := mux.SetURLVars(httptest.NewRequest(http.MethodGet, tc.path, nil), map[string]string{"name": tc.target})
-							selector, err := tc.module.Handle(proxyTenants, request.NewHTTP(httpRequest, nil, "", fixture.client, nil, nil, false, ""))
+							selector, err := tc.module.Handle(proxyTenants, request.NewHTTP(httpRequest, nil, "", fixture.client, nil, nil, false, "", nil))
 							if tc.named {
 								if tc.name == "cluster get" {
 									if err != nil || selector != nil {
@@ -232,7 +232,7 @@ func TestGlobalProxySettingsStillGrantClusterResources(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "")
+				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "", nil)
 				selector, err := namespacemodule.List(nil, fixture.client).Handle(proxyTenants, req)
 				if err != nil || selector == nil {
 					t.Fatalf("list selector=%v error=%v", selector, err)
@@ -266,7 +266,7 @@ func TestProxySettingDelegationBoundaries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "")
+				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "", nil)
 				selector, err := namespacemodule.List(nil, fixture.client).Handle(proxyTenants, req)
 				if err != nil || selector == nil {
 					t.Fatalf("list selector=%v error=%v", selector, err)
@@ -299,7 +299,7 @@ func BenchmarkProxySettingNamespaceList(b *testing.B) {
 			b.Run(fmt.Sprintf("gate=%t/unrelated=%d", gate, unrelated), func(b *testing.B) {
 				fixture := newProxySettingAccessFixture(b, gate, capsulerbac.UserOwner, "alice", true, unrelated)
 				mod := namespacemodule.List(nil, fixture.client)
-				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "")
+				req := request.NewHTTP(httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil), nil, "", fixture.client, nil, nil, false, "", nil)
 				b.ReportAllocs()
 				for b.Loop() {
 					proxyTenants, err := fixture.filter.getTenantsForOwner(context.Background(), "alice", nil)
