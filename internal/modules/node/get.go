@@ -60,6 +60,13 @@ func (g get) Handle(proxyTenants []*tenant.ProxyTenant, proxyRequest request.Req
 	selectors := utils.GetNodeSelectors(httpRequest, proxyTenants)
 
 	name := mux.Vars(httpRequest)["name"]
+	if len(selectors) == 0 {
+		if httpRequest.Method == http.MethodGet {
+			return nil, errors.NewNotFoundError(name, g.GroupKind())
+		}
+
+		return nil, nil
+	}
 
 	nl := &corev1.NodeList{}
 	if err = g.client.List(httpRequest.Context(), nl, client.MatchingLabels{"kubernetes.io/hostname": name}); err != nil {

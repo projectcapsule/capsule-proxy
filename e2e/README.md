@@ -40,6 +40,7 @@ task e2e:exec E2E_ARGS='--label-filter=probes'
 task e2e:exec E2E_ARGS="--label-filter='xfcc || credentials'"
 task e2e:exec E2E_ARGS='--label-filter=global-access'
 task e2e:exec E2E_ARGS='--label-filter=namespace-global-rules'
+task e2e:exec E2E_ARGS='--label-filter=legacy-nodes'
 ```
 
 `E2E_ARGS` can also be set on `task e2e` to provision and run a scoped suite.
@@ -98,6 +99,17 @@ go test -tags e2e ./e2e -run TestE2e -timeout 30m -args \
 The proxy must run with reflection and caching enabled. The standard e2e install
 also enables `ProxyClusterScoped`. Capsule's webhooks must be reachable; an API
 server with offline admission webhooks is not a usable e2e environment.
+
+The `legacy-nodes` suite starts an isolated copy of the installed proxy with
+`ProxyClusterScoped=false`. It requires two real nodes with metrics and creates
+two tenants to check legacy node and node-metric operation grants, subject matching,
+cross-tenant selection, native mutation denials, and revocation. Denied collection
+requests use the legacy `not allowed` BadRequest response; denied named reads are
+NotFound. The main proxy workload is unchanged.
+It also records direct and proxied named-read latency and throughput for the same
+subject and selected node, granting native GET access only to that node. Proxy
+timings include authentication, tenant lookup, node selection, and the pod
+port-forward transport.
 
 The `global-access` suite requires the main proxy's default
 `--require-capsule-user=true`. It creates two real tenants and isolated Pods using

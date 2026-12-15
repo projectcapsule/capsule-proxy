@@ -57,6 +57,9 @@ func (l list) Handle(proxyTenants []*tenant.ProxyTenant, proxyRequest request.Re
 	httpRequest := proxyRequest.GetHTTPRequest()
 
 	selectors := utils.GetNodeSelectors(httpRequest, proxyTenants)
+	if len(selectors) == 0 {
+		return nil, errors.NewNotAllowed(l.GroupKind())
+	}
 
 	nl := &corev1.NodeList{}
 	if err = l.client.List(httpRequest.Context(), nl); err != nil {
