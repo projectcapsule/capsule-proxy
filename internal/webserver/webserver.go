@@ -594,6 +594,10 @@ func (n *kubeFilter) impersonateHandler(writer http.ResponseWriter, request *htt
 	// https://github.com/projectcapsule/capsule-proxy/issues/188
 	n.removingHopByHopHeaders(request)
 
+	// Rebuild impersonation only from the resolved identity. Group filters also
+	// apply when reviews are skipped; raw UID and extra headers are never resolved.
+	req.SanitizeImpersonationHeaders(request)
+
 	request.Header.Add(authenticationv1.ImpersonateUserHeader, username)
 
 	for _, group := range groups {

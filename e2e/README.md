@@ -114,6 +114,15 @@ The `selector-isolation` case checks complete selector matches, rejected LIST
 unions, and named self-reviews with two real tenants present. Self-review cases
 cover omitted, exact, and wildcard API versions.
 
+The `impersonation` suite uses real ServiceAccount tokens and two tenants to check
+native namespace access, group filtering, and the identity observed by Kubernetes.
+It covers default reviews, both group filter options, and skipped reviews, with
+isolated proxy copies for the non-default modes. Forwarding rebuilds user/group
+headers from the resolved identity in every mode and drops inbound UID/extra
+headers. Filtered requests also drop those attributes. Own-tenant reads and exact
+cluster-wide visibility are checked alongside cross-tenant denials. The workload
+records comparable direct/proxy GET timings; proxy copies include port-forwarding.
+Run it locally with `task e2e:exec E2E_ARGS='--label-filter=impersonation'`.
 The `namespace-global-rules` suite exercises the Capsule namespace module with
 two real tenants and namespaces without Tenant owner references. It checks
 GlobalProxySettings grants for Users, Groups, and ServiceAccounts, exact LIST

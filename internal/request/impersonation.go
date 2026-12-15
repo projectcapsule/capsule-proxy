@@ -14,6 +14,7 @@ import (
 func SanitizeImpersonationHeaders(request *nethttp.Request) {
 	request.Header.Del(authenticationv1.ImpersonateUserHeader)
 	request.Header.Del(authenticationv1.ImpersonateGroupHeader)
+	request.Header.Del(authenticationv1.ImpersonateUIDHeader)
 
 	for header := range request.Header {
 		if strings.HasPrefix(header, authenticationv1.ImpersonateUserExtraHeaderPrefix) {
