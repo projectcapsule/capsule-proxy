@@ -565,8 +565,75 @@ tasks:
         run mkdir -p dist/charts
         run helm package charts/capsule-proxy --app-version "$chart_version" --version "$chart_version" --destination dist/charts
         run helm push "dist/charts/capsule-proxy-$chart_version.tgz" "$CHART_REGISTRY"
-        printf '\nInstall with:\nhelm upgrade --install capsule-proxy %s --namespace capsule-system --create-namespace --version %s --set-string image.registry=%s --set-string image.repository=%s --set-string image.tag=%s --set %s\n' \
-          "$CHART_REGISTRY/capsule-proxy" "$chart_version" "$ENTERPRISE_REGISTRY" "$CHANNEL/capsule-proxy" "v$chart_version" 'serviceAccount.imagePullSecrets[0]=capsule-enterprise'
+      - task: enterprise:instructions
+        vars: {CHANNEL: '{{.CHANNEL}}'}
+
+  enterprise:instructions:
+    desc: Print customer installation instructions without building or publishing anything.
+    aliases: [enterprise-instructions]
+    vars:
+      CHANNEL: '{{.CHANNEL | default "enterprise"}}'
+      CHART_PATH: '{{if eq .CHANNEL "prereleases"}}charts/prereleases{{else}}charts{{end}}'
+    requires:
+      vars:
+        - name: CHANNEL
+          enum: [enterprise, prereleases]
+    env:
+      ENTERPRISE_VERSION: '{{.ENTERPRISE_VERSION}}'
+      ENTERPRISE_REGISTRY: '{{.ENTERPRISE_REGISTRY}}'
+      CHANNEL: '{{.CHANNEL}}'
+      CHART_REGISTRY: 'oci://{{.ENTERPRISE_REGISTRY}}/{{.CHART_PATH}}'
+    cmds:
+      - |
+        : "${ENTERPRISE_VERSION:?Set ENTERPRISE_VERSION to the release version}"
+        chart_version="${ENTERPRISE_VERSION#v}"
+        release_type=release
+        if [[ "$CHANNEL" == prereleases ]]; then release_type=prerelease; fi
+        cat <<EOF
+        Capsule Proxy Enterprise $release_type $chart_version
+
+        Use Bash, Helm with OCI support, kubectl, and a cluster with Capsule installed.
+        Select the intended Kubernetes context with cluster-administrator permissions.
+        Use the registry credentials supplied separately.
+
+        These commands use release capsule-proxy in namespace capsule-system.
+        For an existing installation, use its release name and namespace and append
+        --values your-values.yaml to the Helm command with your existing configuration.
+
+        1. Authenticate Helm to download the chart:
+
+        read -r -p 'Registry username: ' REGISTRY_USERNAME
+        read -r -s -p 'Registry password: ' REGISTRY_PASSWORD
+        printf '\n'
+        printf '%s' "\$REGISTRY_PASSWORD" | helm registry login "$ENTERPRISE_REGISTRY" \\
+          --username "\$REGISTRY_USERNAME" --password-stdin
+
+        2. Create or update the image pull secret in the installation namespace:
+
+        kubectl create namespace capsule-system --dry-run=client -o yaml | kubectl apply -f -
+        kubectl --namespace capsule-system create secret docker-registry capsule-enterprise \\
+          --docker-server="$ENTERPRISE_REGISTRY" \\
+          --docker-username="\$REGISTRY_USERNAME" \\
+          --docker-password="\$REGISTRY_PASSWORD" \\
+          --dry-run=client -o yaml | kubectl apply -f -
+        unset REGISTRY_PASSWORD
+
+        3. Install or upgrade Capsule Proxy:
+
+        helm upgrade --install capsule-proxy "$CHART_REGISTRY/capsule-proxy" \\
+          --namespace capsule-system --create-namespace \\
+          --version "$chart_version" \\
+          --set-string image.registry="$ENTERPRISE_REGISTRY" \\
+          --set-string image.repository="$CHANNEL/capsule-proxy" \\
+          --set-string image.tag="v$chart_version" \\
+          --set-string 'serviceAccount.imagePullSecrets[0]=capsule-enterprise' \\
+          --wait --timeout 5m
+
+        4. Verify the installed release and running pods:
+
+        helm status capsule-proxy --namespace capsule-system
+        kubectl --namespace capsule-system get pods -l app.kubernetes.io/instance=capsule-proxy
+        EOF
 
   enterprise:prerelease:
     desc: Publish the enterprise prerelease image and chart.
