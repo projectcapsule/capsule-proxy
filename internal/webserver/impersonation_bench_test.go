@@ -33,7 +33,7 @@ func BenchmarkImpersonationForwarding(b *testing.B) {
 					r.Header.Set("Impersonate-Extra-Scopes", "admin")
 					r.Header.Set("Impersonate-Uid", "forged")
 				}
-				resolved, _, _, err := request.ResolveUserAndGroups(r, n.authTypes, "", w, nil, n.impersonationGroupsRegexp, n.skipImpersonationReview, "")
+				resolved, _, _, err := request.ResolveUserAndGroups(r, n.authTypes, "", w, nil, n.impersonationGroupsRegexp, n.skipImpersonationReview, "", nil)
 				if err != nil {
 					b.Fatal(err)
 				}
