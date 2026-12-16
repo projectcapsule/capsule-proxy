@@ -18,6 +18,7 @@ certManager:
     kind: Issuer # Issuer or ClusterIssuer
     name: "" #  Name of the ClusterIssuer
 replicaCount: 1
+revisionHistoryLimit: 3
 podAnnotations:
   extra: annotation
 podLabels:

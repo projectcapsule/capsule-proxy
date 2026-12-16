@@ -204,6 +204,9 @@ daemonset:
 # -- Set the replica count for capsule-proxy pod.
 replicaCount: 1
 
+# -- Number of old revisions (ReplicaSets or ControllerRevisions) to retain for rollbacks of the capsule-proxy `Deployment` or `DaemonSet`.
+revisionHistoryLimit: 10
+
 # PodDisruptionBudget for the capsule-proxy pod
 podDisruptionBudget:
   # -- Enable the PodDisruptionBudget.
@@ -655,6 +658,9 @@ gangplank:
 
   # -- Set the replica count
   replicaCount: 1
+
+  # -- Number of old ReplicaSets to retain for rollbacks of the gangplank deployment.
+  revisionHistoryLimit: 10
 
   image:
     repository: registry.sighup.io/fury/gangplank
