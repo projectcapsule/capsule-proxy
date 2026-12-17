@@ -181,6 +181,7 @@ If you only need to make minor customizations, you can specify them on the comma
 | resources.requests.cpu | string | `"200m"` | Set the CPU limits assigned to the controller. |
 | resources.requests.memory | string | `"128Mi"` | Set the memory limits assigned to the controller. |
 | restartPolicy | string | `"Always"` | Set the restartPolicy for the capsule-proxy pod. |
+| revisionHistoryLimit | int | `10` | Number of old revisions (ReplicaSets or ControllerRevisions) to retain for rollbacks of the capsule-proxy `Deployment` or `DaemonSet`. |
 | securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":null,"readOnlyRootFilesystem":true,"runAsGroup":1002,"runAsNonRoot":true,"runAsUser":1002}` | Security context for the capsule-proxy container. `enabled: null` means enabled, unless `global.openshift.enabled` is set. |
 | serviceAccount.annotations | object | `{}` | Annotations to add to the service account. |
 | serviceAccount.create | bool | `true` | Specifies whether a service account should be created. |
@@ -354,6 +355,7 @@ You can manage the certificate with the help of [cert-manager](https://cert-mana
 | gangplank.readinessProbe | object | `{"httpGet":{"path":"/","port":"http"}}` | Configure the readiness probe using Deployment probe spec |
 | gangplank.replicaCount | int | `1` | Set the replica count |
 | gangplank.resources | object | `{}` | Set the resource requests/limits |
+| gangplank.revisionHistoryLimit | int | `10` | Number of old ReplicaSets to retain for rollbacks of the gangplank deployment. |
 | gangplank.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"enabled":null,"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534}` | Set the securityContext for the Container. `enabled: null` means enabled, unless `global.openshift.enabled` is set. |
 | gangplank.sensitiveEnvs | object | `{"GANGPLANK_CONFIG_SESSION_SECURITY_KEY":"session-security-key"}` | Environment variables (Secret) |
 | gangplank.service.annotations | object | `{}` | Annotations to add to the service. |

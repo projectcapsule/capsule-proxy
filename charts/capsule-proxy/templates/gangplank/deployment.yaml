@@ -12,6 +12,9 @@ metadata:
     {{- . | toYaml | nindent 4 }}
   {{- end }}
 spec:
+  {{- if not (kindIs "invalid" .Values.gangplank.revisionHistoryLimit) }}
+  revisionHistoryLimit: {{ .Values.gangplank.revisionHistoryLimit }}
+  {{- end }}
   replicas: {{ .Values.gangplank.replicaCount }}
   selector:
     matchLabels:
