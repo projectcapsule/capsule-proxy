@@ -15,7 +15,7 @@
     "kubectl": "1.37.2",
     "kind": "0.33.0",
     "cocogitto": "7.0.0",
-    "goreleaser": "2.20.1",
+    "goreleaser": "2.20.2",
     "git": "2.56.1",
     "bash": "5",
     "chart-testing": "3.15.0",
