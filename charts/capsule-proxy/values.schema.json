@@ -1118,6 +1118,47 @@
                     "description": "Specify additional subject alternative names for the self-signed SSL",
                     "type": "array"
                 },
+                "audit": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "description": "Write an independent JSON audit log for requests through the proxy.",
+                            "type": "boolean"
+                        },
+                        "returnedObjects": {
+                            "description": "Record returned object metadata for selected get and list requests, keyed by resource or resource.group.",
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        },
+                        "verbs": {
+                            "description": "Kubernetes verbs per resource or resource.group. An exact rule overrides \"*\". By default all verbs are logged.",
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "watch": {
+                            "type": "object",
+                            "properties": {
+                                "returnedObjects": {
+                                    "type": "object",
+                                    "properties": {
+                                        "enabled": {
+                                            "description": "Also record each watch event for resources selected in options.audit.returnedObjects.",
+                                            "type": "boolean"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "authPreferredTypes": {
                     "description": "Authentication types to be used for requests. Possible Auth Types: [BearerToken, TLSCertificate, XForwardedClientCert]",
                     "type": "string"

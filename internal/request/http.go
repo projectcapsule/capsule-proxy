@@ -25,6 +25,14 @@ var websocketBearerTokenRegexp = regexp.MustCompile(`base64url\.bearer\.authoriz
 
 type userAndGroupsContextKey struct{}
 
+type identityObserverKey struct{}
+
+// WithIdentityObserver lets a request-scoped consumer observe the existing
+// authentication result without running a second TokenReview.
+func WithIdentityObserver(ctx context.Context, observe func(string, string)) context.Context {
+	return context.WithValue(ctx, identityObserverKey{}, observe)
+}
+
 type userAndGroupsContextValue struct {
 	username string
 	groups   []string
@@ -123,6 +131,12 @@ func (h http) GetUserAndGroups() (username string, groups []string, err error) {
 	username, groups, err = h.authenticate()
 	if err != nil {
 		return "", nil, err
+	}
+
+	if observe, ok := h.Context().Value(identityObserverKey{}).(func(string, string)); ok {
+		authenticated := username
+		// Run after the impersonation defers, including on an authorization failure.
+		defer func() { observe(authenticated, username) }()
 	}
 
 	// In case the requester is asking for impersonation, we have to be sure that's allowed by creating a

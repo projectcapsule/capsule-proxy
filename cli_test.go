@@ -80,42 +80,94 @@ func TestCLIFlagInventory(t *testing.T) {
 	t.Parallel()
 	_, fs := cliFlagSet()
 	want := map[string]string{
-		"allowed-paths":               "[/api,/apis,/version]",
-		"auth-preferred-types":        "[TLSCertificate,BearerToken]",
-		"capsule-configuration-name":  "default",
-		"client-connection-burst":     "30",
-		"client-connection-qps":       "20",
-		"disable-caching":             "false",
-		"enable-leader-election":      "false",
-		"enable-pprof":                "false",
-		"enable-reflector":            "false",
-		"enable-ssl":                  "true",
-		"feature-gates":               "",
-		"ignored-impersonation-group": "[]",
-		"ignored-user-group":          "[]",
-		"ignored-username":            "[]",
-		"impersonation-group-regexp":  "",
-		"listening-port":              "9001",
-		"metrics-addr":                ":8080",
-		"oidc-username-claim":         "preferred_username",
-		"require-capsule-user":        "true",
-		"public-paths":                "[]",
-		"rolebindings-resync-period":  "10h0m0s",
-		"ssl-cert-path":               "",
-		"ssl-key-path":                "",
-		"trusted-proxy-cidrs":         "[]",
-		"webhook-port":                "9443",
-		"xfcc-header-name":            "X-Forwarded-Client-Cert",
-		"zap-devel":                   "false",
-		"zap-encoder":                 "",
-		"zap-log-level":               "",
-		"zap-stacktrace-level":        "",
-		"zap-time-encoding":           "",
+		"allowed-paths":                "[/api,/apis,/version]",
+		"audit-enabled":                "false",
+		"audit-returned-object":        "[]",
+		"audit-verbs":                  "[]",
+		"audit-watch-returned-objects": "false",
+		"auth-preferred-types":         "[TLSCertificate,BearerToken]",
+		"capsule-configuration-name":   "default",
+		"client-connection-burst":      "30",
+		"client-connection-qps":        "20",
+		"disable-caching":              "false",
+		"enable-leader-election":       "false",
+		"enable-pprof":                 "false",
+		"enable-reflector":             "false",
+		"enable-ssl":                   "true",
+		"feature-gates":                "",
+		"ignored-impersonation-group":  "[]",
+		"ignored-user-group":           "[]",
+		"ignored-username":             "[]",
+		"impersonation-group-regexp":   "",
+		"listening-port":               "9001",
+		"metrics-addr":                 ":8080",
+		"oidc-username-claim":          "preferred_username",
+		"require-capsule-user":         "true",
+		"public-paths":                 "[]",
+		"rolebindings-resync-period":   "10h0m0s",
+		"ssl-cert-path":                "",
+		"ssl-key-path":                 "",
+		"trusted-proxy-cidrs":          "[]",
+		"webhook-port":                 "9443",
+		"xfcc-header-name":             "X-Forwarded-Client-Cert",
+		"zap-devel":                    "false",
+		"zap-encoder":                  "",
+		"zap-log-level":                "",
+		"zap-stacktrace-level":         "",
+		"zap-time-encoding":            "",
 	}
 	got := map[string]string{}
 	fs.VisitAll(func(f *pflag.Flag) { got[f.Name] = f.DefValue })
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("CLI defaults changed; add/update behavior coverage:\ngot  %v\nwant %v", got, want)
+	}
+}
+
+func TestCLIAudit(t *testing.T) {
+	t.Parallel()
+
+	c := parseCLI(t,
+		"--audit-enabled=true",
+		"--audit-verbs=*=*",
+		"--audit-verbs=deployments.apps=create,update",
+		"--audit-returned-object=secrets",
+		"--audit-returned-object=pods",
+		"--audit-watch-returned-objects=true",
+	)
+	opts := c.auditOptions
+	if !opts.Enabled || !opts.WatchReturnedObjects ||
+		!reflect.DeepEqual(opts.Verbs, []string{"*=*", "deployments.apps=create,update"}) ||
+		!reflect.DeepEqual(opts.ReturnedObjects, []string{"secrets", "pods"}) {
+		t.Fatalf("unexpected audit flags: %+v", opts)
+	}
+
+	if auditor, err := c.requestAuditor(cliListener(t, c)); err != nil || auditor == nil {
+		t.Fatalf("expected an auditor, got %v, error %v", auditor, err)
+	}
+
+	defaults := parseCLI(t)
+	if auditor, err := defaults.requestAuditor(cliListener(t, defaults)); err != nil || auditor != nil {
+		t.Fatalf("expected no auditor by default, got %v, error %v", auditor, err)
+	}
+}
+
+func TestCLIInvalidAudit(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"--audit-verbs=pods=read"},
+		{"--audit-verbs=pods=get", "--audit-verbs=pods=list"},
+		{"--audit-returned-object=secrets/"},
+	} {
+		c := parseCLI(t, append([]string{"--audit-enabled=true"}, args...)...)
+		if _, err := c.requestAuditor(cliListener(t, c)); err == nil {
+			t.Errorf("accepted invalid audit arguments %v", args)
+		}
+	}
+
+	_, fs := cliFlagSet()
+	if err := fs.Parse([]string{"--audit-enabled=invalid"}); err == nil {
+		t.Fatal("accepted invalid --audit-enabled value")
 	}
 }
 
