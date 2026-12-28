@@ -77,6 +77,28 @@ If you only need to make minor customizations, you can specify them on the comma
 
         $ helm install capsule-proxy projectcapsule/capsule-proxy --set "kind=DaemonSet" -n capsule-system
 
+### Request audit
+
+Set `options.audit.enabled` to log requests independently of `options.logLevel` and Kubernetes auditing. Each forwarded request gets a new `Audit-ID`. The `audit` logger emits JSON events with `requestID`, the original and forwarded URI, user identities when known, and response status. Local rejections have a `requestID` only.
+
+```yaml
+options:
+  audit:
+    enabled: true
+    verbs:
+      "*": ["*"]
+      deployments.apps: [create, update, patch]
+    returnedObjects:
+      secrets: true
+    watch:
+      returnedObjects:
+        enabled: true
+```
+
+Use the plural resource name for core resources and `resource.group` for other APIs. An exact rule takes precedence over `"*"`. Without a matching rule, all verbs are logged. Include `patch` for server-side apply.
+
+For selected resources, `get` and `list` emit numbered `returned_objects` events with object metadata only. Enable watch capture separately to record each change, including repeated changes to the same object. Join events by cluster and `requestID`, then check the final `captureStatus`, `parts` and `returnedCount`. A complete capture requires all parts in order. Each paginated request has its own identifier. The proxy supports JSON, Kubernetes Protobuf and gzip. Unsupported formats and interrupted captures are reported explicitly.
+
 ### CustomResourceDefinition Lifecycle
 
 | Key | Type | Default | Description |
@@ -200,6 +222,10 @@ If you only need to make minor customizations, you can specify them on the comma
 | options.SSLDirectory | string | `"/opt/capsule-proxy"` | Set the directory, where SSL certificate and keyfile will be located |
 | options.SSLKeyFileName | string | `"tls.key"` | Set the name of SSL key file |
 | options.additionalSANs | list | `[]` | Specify additional subject alternative names for the self-signed SSL |
+| options.audit.enabled | bool | `false` | Write an independent JSON audit log for requests through the proxy. |
+| options.audit.returnedObjects | object | {} | Record returned object metadata for selected get and list requests, keyed by resource or resource.group. |
+| options.audit.verbs | object | {} | Kubernetes verbs per resource or resource.group. An exact rule overrides "*". By default all verbs are logged. |
+| options.audit.watch.returnedObjects.enabled | bool | `false` | Also record each watch event for resources selected in options.audit.returnedObjects. |
 | options.authPreferredTypes | string | `"BearerToken,TLSCertificate"` | Authentication types to be used for requests. Possible Auth Types: [BearerToken, TLSCertificate, XForwardedClientCert] |
 | options.capsuleConfigurationName | string | `"default"` | Name of the CapsuleConfiguration custom resource used by Capsule, required to identify the user groups |
 | options.certificateVolumeName | string | `""` | Specify an override for the Secret containing the certificate for SSL. Default value is empty and referring to the generated certificate. |

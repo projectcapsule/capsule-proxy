@@ -39,6 +39,7 @@ task e2e:exec E2E_ARGS='--label-filter=proxysetting-security'
 task e2e:exec E2E_ARGS='--label-filter=probes'
 task e2e:exec E2E_ARGS="--label-filter='xfcc || credentials'"
 task e2e:exec E2E_ARGS='--label-filter=global-access'
+task e2e:exec E2E_ARGS='--label-filter=audit'
 task e2e:exec E2E_ARGS='--label-filter=namespace-global-rules'
 task e2e:exec E2E_ARGS='--label-filter=legacy-nodes'
 ```
@@ -194,16 +195,21 @@ Reflection currently expands resource-list access to the tenant associated with
 the binding's namespace, including sibling namespaces. Namespace-scoped requests
 still use Kubernetes RBAC. The suite explicitly records both behaviors.
 
+## Request audit
+
+The `audit` suite starts isolated copies of the installed proxy with audit on and off. It uses two real tenants and checks the caller and impersonated user, selector rewriting, a cross-tenant denial, verb filters, secret metadata in JSON and Protobuf, and repeated watch events. It reads the proxy's Pod logs and compares the events with the response `Audit-ID`. The suite works without a Kubernetes audit backend.
+
 ## CLI coverage and existing discrepancies
 
 `cli_test.go` uses the same flag registration and option construction as `main`.
-An explicit inventory covers all 31 registered flags and their defaults and
+An explicit inventory covers all 35 registered flags and their defaults and
 fails when the inventory changes. Tests cover invalid input, repeated and empty
 lists, flag-state isolation, runtime wiring, and the following behavior:
 
 | Arguments | Assertions |
 | --- | --- |
 | `allowed-paths`, `public-paths` | Replacement/append semantics, exact path matching, overlap rejection, middleware routing |
+| `audit-enabled`, `audit-verbs`, `audit-returned-object`, `audit-watch-returned-objects` | Opt-in defaults and repeated flags, including comma-separated verbs in one rule |
 | `trusted-proxy-cidrs`, `xfcc-header-name` | IPv4/IPv6 source restrictions, malformed CIDRs, custom certificate headers and wrong-header rejection |
 | `auth-preferred-types`, `oidc-username-claim` | Authentication ordering, provider restriction, TLS/token/XFCC identities, TokenReview identity behavior |
 | `ignored-user-group`, `ignored-username` | Matching/nonmatching identities and either-option bypass |

@@ -26,6 +26,20 @@ type httpResponseWriter struct {
 
 	statusCode int
 	written    bool
+	observer   ResponseObserver
+}
+
+// ResponseObserver sees the final headers and only the bytes accepted by the writer.
+type ResponseObserver interface {
+	ResponseStarted(header http.Header, status int)
+	ResponseWritten(data []byte, err error)
+}
+
+func ObserveResponse(w http.ResponseWriter, observer ResponseObserver) http.ResponseWriter {
+	rw := NewHTTPResponseWriter(w)
+	rw.observer = observer
+
+	return rw
 }
 
 // NewHTTPResponseWriter tracks responses while preserving HTTP capabilities.
@@ -41,6 +55,10 @@ func (h *httpResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 
 	conn, buffer, err := hijacker.Hijack()
 	if err == nil {
+		if h.observer != nil && !h.written {
+			h.observer.ResponseStarted(h.Header(), http.StatusSwitchingProtocols)
+		}
+
 		h.written = true
 	}
 
@@ -48,19 +66,33 @@ func (h *httpResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func (h *httpResponseWriter) WriteHeader(statusCode int) {
+	first := !h.written
 	if statusCode >= http.StatusOK || statusCode == http.StatusSwitchingProtocols {
 		h.written = true
 	}
 
 	h.statusCode = statusCode
 	h.ResponseWriter.WriteHeader(statusCode)
+
+	if h.observer != nil && first && h.written {
+		h.observer.ResponseStarted(h.Header(), statusCode)
+	}
 }
 
 // Write records implicit successful responses as well as explicit errors.
 func (h *httpResponseWriter) Write(body []byte) (int, error) {
+	if h.observer != nil && !h.written {
+		h.observer.ResponseStarted(h.Header(), http.StatusOK)
+	}
+
 	h.written = true
 
-	return h.ResponseWriter.Write(body)
+	n, err := h.ResponseWriter.Write(body)
+	if h.observer != nil {
+		h.observer.ResponseWritten(body[:n], err)
+	}
+
+	return n, err
 }
 
 // Written reports whether a middleware has completed the response.
@@ -70,7 +102,13 @@ func (h *httpResponseWriter) Written() bool { return h.written }
 func (h *httpResponseWriter) FlushError() error {
 	err := http.NewResponseController(h.ResponseWriter).Flush()
 	if err == nil {
+		if h.observer != nil && !h.written {
+			h.observer.ResponseStarted(h.Header(), http.StatusOK)
+		}
+
 		h.written = true
+	} else if h.observer != nil {
+		h.observer.ResponseWritten(nil, err)
 	}
 
 	return err

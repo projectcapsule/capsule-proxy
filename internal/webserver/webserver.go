@@ -69,6 +69,7 @@ import (
 	"github.com/projectcapsule/capsule-proxy/internal/tenant"
 	proxytypes "github.com/projectcapsule/capsule-proxy/internal/types"
 	"github.com/projectcapsule/capsule-proxy/internal/utils"
+	"github.com/projectcapsule/capsule-proxy/internal/webserver/audit"
 	server "github.com/projectcapsule/capsule-proxy/internal/webserver/errors"
 	"github.com/projectcapsule/capsule-proxy/internal/webserver/middleware"
 	"github.com/projectcapsule/capsule-proxy/internal/webserver/namespacegate"
@@ -87,6 +88,7 @@ func NewKubeFilter(
 	rbReflector *controllers.RoleBindingReflector,
 	clientOverride client.Reader,
 	mgr ctrl.Manager,
+	auditor *audit.Auditor,
 ) (Filter, error) {
 	reverseProxy := httputil.NewSingleHostReverseProxy(opts.KubernetesControlPlaneURL())
 	reverseProxy.FlushInterval = time.Millisecond * 100
@@ -97,6 +99,9 @@ func NewKubeFilter(
 	}
 
 	reverseProxy.Transport = reverseProxyTransport
+	if auditor != nil {
+		reverseProxy.Transport = auditor.Transport(reverseProxyTransport)
+	}
 
 	scheme := runtime.NewScheme()
 	protoEncoder := protobuf.NewSerializer(scheme, scheme)
@@ -121,6 +126,7 @@ func NewKubeFilter(
 	reverseProxy.ModifyResponse = namespaceResponseGate.ModifyResponse
 
 	return &kubeFilter{
+		auditor:                    auditor,
 		mgr:                        mgr,
 		gates:                      gates,
 		reader:                     clientOverride,
@@ -155,6 +161,7 @@ func NewKubeFilter(
 }
 
 type kubeFilter struct {
+	auditor                    *audit.Auditor
 	mgr                        ctrl.Manager
 	allowedPaths               sets.Set[string]
 	publicPaths                sets.Set[string]
@@ -221,6 +228,12 @@ func (n *kubeFilter) Start(ctx context.Context) error {
 	root.PathPrefix("/").HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		n.impersonateHandler(writer, request)
 	})
+
+	var handler http.Handler = r
+	if n.auditor != nil {
+		handler = n.auditor.Handler(r)
+	}
+
 	// cert-watcher integration:
 	// extracting the GetCertificate function for hot reload upon certificate update.
 	// This will be used only if the proxy is set to bare TLS mode.
@@ -260,7 +273,7 @@ func (n *kubeFilter) Start(ctx context.Context) error {
 			}
 
 			srv = &http.Server{
-				Handler:           r,
+				Handler:           handler,
 				Addr:              addr,
 				TLSConfig:         tlsConfig,
 				ReadHeaderTimeout: 5 * time.Second,
@@ -274,7 +287,7 @@ func (n *kubeFilter) Start(ctx context.Context) error {
 			err = srv.Serve(ln)
 		} else {
 			srv = &http.Server{
-				Handler:           r,
+				Handler:           handler,
 				Addr:              addr,
 				ReadHeaderTimeout: 5 * time.Second,
 			}
@@ -541,6 +554,10 @@ func (n *kubeFilter) mutateAuthorizationBody(ctx context.Context, body []byte, c
 }
 
 func (n *kubeFilter) handleRequest(request *http.Request, selector labels.Selector, username string) {
+	if n.auditor != nil {
+		audit.SetMode(request.Context(), "selector")
+	}
+
 	// Requests handled with a selector are forwarded using the proxy ServiceAccount,
 	// so the Kubernetes audit event cannot retain the original user through
 	// impersonation. Record that identity before replacing the bearer token.
@@ -572,6 +589,8 @@ func (n *kubeFilter) handleRequest(request *http.Request, selector labels.Select
 }
 
 func (n *kubeFilter) impersonateHandler(writer http.ResponseWriter, request *http.Request) {
+	ctx := request.Context()
+
 	request, username, groups, err := req.ResolveUserAndGroups(request, n.authTypes, n.usernameClaimField, n.writer, n.ignoredImpersonationGroups, n.impersonationGroupsRegexp, n.skipImpersonationReview, n.xfcc_header, n.clientCAs)
 	if err != nil {
 		msg := "cannot retrieve user and group"
@@ -586,6 +605,10 @@ func (n *kubeFilter) impersonateHandler(writer http.ResponseWriter, request *htt
 	}
 
 	n.log.V(4).Info("impersonating for the current request", "username", username, "groups", groups, "uri", request.URL.Path)
+
+	if n.auditor != nil {
+		audit.SetMode(ctx, "impersonation")
+	}
 
 	if token := n.BearerToken(); len(token) > 0 {
 		request.Header.Set("Authorization", "Bearer "+token)

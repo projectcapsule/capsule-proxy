@@ -25,6 +25,7 @@ import (
 	"github.com/projectcapsule/capsule-proxy/internal/features"
 	"github.com/projectcapsule/capsule-proxy/internal/options"
 	"github.com/projectcapsule/capsule-proxy/internal/request"
+	"github.com/projectcapsule/capsule-proxy/internal/webserver/audit"
 )
 
 // cliOptions holds the flags shared by main and the CLI regression tests.
@@ -46,6 +47,7 @@ type cliOptions struct {
 	authTypes                                                                        []request.AuthType
 	gates                                                                            featuregate.MutableFeatureGate
 	logOptions                                                                       zap.Options
+	auditOptions                                                                     audit.Options
 }
 
 // bindFlags accepts a fresh FlagSet so repeated parses never share flag state.
@@ -234,6 +236,32 @@ First match is used and can be specified multiple times as comma separated value
 		30,
 		"Burst to use for interacting with kubernetes apiserver.",
 	)
+	flag.BoolVar(
+		&c.auditOptions.Enabled,
+		"audit-enabled",
+		false,
+		"Write structured request audit events independently of the diagnostic log level.",
+	)
+	flag.StringArrayVar(
+		&c.auditOptions.Verbs,
+		"audit-verbs",
+		nil,
+		"Select verbs to audit using resource[.group]=verb[,verb...]. "+
+			"Use * for all resources or verbs. Repeat for each resource.",
+	)
+	flag.StringArrayVar(
+		&c.auditOptions.ReturnedObjects,
+		"audit-returned-object",
+		nil,
+		"Record object metadata returned by get and list for the given resource[.group]. "+
+			"Repeat for each resource.",
+	)
+	flag.BoolVar(
+		&c.auditOptions.WatchReturnedObjects,
+		"audit-watch-returned-objects",
+		false,
+		"Record watch events for resources selected by --audit-returned-object.",
+	)
 	c.gates.AddFlag(flag)
 
 	c.logOptions = zap.Options{
@@ -330,4 +358,8 @@ func (c *cliOptions) serverOptions(config *rest.Config) (options.ServerOptions, 
 	}
 
 	return options.NewServer(c.bindSsl, c.listeningPort, c.certPath, c.keyPath, config)
+}
+
+func (c *cliOptions) requestAuditor(listener options.ListenerOpts) (*audit.Auditor, error) {
+	return audit.New(c.auditOptions, listener.TrustedProxyCIDRs())
 }

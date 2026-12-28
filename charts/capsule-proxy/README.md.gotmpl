@@ -77,6 +77,28 @@ If you only need to make minor customizations, you can specify them on the comma
 
         $ helm install capsule-proxy projectcapsule/capsule-proxy --set "kind=DaemonSet" -n capsule-system
 
+### Request audit
+
+Set `options.audit.enabled` to log requests independently of `options.logLevel` and Kubernetes auditing. Each forwarded request gets a new `Audit-ID`. The `audit` logger emits JSON events with `requestID`, the original and forwarded URI, user identities when known, and response status. Local rejections have a `requestID` only.
+
+```yaml
+options:
+  audit:
+    enabled: true
+    verbs:
+      "*": ["*"]
+      deployments.apps: [create, update, patch]
+    returnedObjects:
+      secrets: true
+    watch:
+      returnedObjects:
+        enabled: true
+```
+
+Use the plural resource name for core resources and `resource.group` for other APIs. An exact rule takes precedence over `"*"`. Without a matching rule, all verbs are logged. Include `patch` for server-side apply.
+
+For selected resources, `get` and `list` emit numbered `returned_objects` events with object metadata only. Enable watch capture separately to record each change, including repeated changes to the same object. Join events by cluster and `requestID`, then check the final `captureStatus`, `parts` and `returnedCount`. A complete capture requires all parts in order. Each paginated request has its own identifier. The proxy supports JSON, Kubernetes Protobuf and gzip. Unsupported formats and interrupted captures are reported explicitly.
+
 ### CustomResourceDefinition Lifecycle
 
 | Key | Type | Default | Description |

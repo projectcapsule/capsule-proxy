@@ -72,6 +72,18 @@ spec:
     - --ignored-username={{ . }}
     {{- end}}
     - --zap-log-level={{ .Values.options.logLevel }}
+    {{- if .Values.options.audit.enabled }}
+    - --audit-enabled=true
+    {{- range $resource, $verbs := .Values.options.audit.verbs }}
+    - {{ printf "--audit-verbs=%s=%s" $resource (join "," $verbs) | quote }}
+    {{- end }}
+    {{- range $resource, $enabled := .Values.options.audit.returnedObjects }}
+    {{- if $enabled }}
+    - {{ printf "--audit-returned-object=%s" $resource | quote }}
+    {{- end }}
+    {{- end }}
+    - --audit-watch-returned-objects={{ .Values.options.audit.watch.returnedObjects.enabled }}
+    {{- end }}
     - --enable-ssl={{ .Values.options.enableSSL }}
     - --oidc-username-claim={{ .Values.options.oidcUsernameClaim }}
     - --enable-reflector={{ .Values.options.roleBindingReflector }}

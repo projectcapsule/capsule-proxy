@@ -344,6 +344,23 @@ options:
   leaderElection: false
   # -- Set the log verbosity of the capsule-proxy with a value from 1 to 10
   logLevel: 4
+  audit:
+    # -- Write an independent JSON audit log for requests through the proxy.
+    enabled: false
+    # @schema type: object
+    # @schema additionalProperties: {type: array, items: {type: string}, minItems: 1}
+    # -- Kubernetes verbs per resource or resource.group. An exact rule overrides "*". By default all verbs are logged.
+    # @default -- {}
+    verbs: {}
+    # @schema type: object
+    # @schema additionalProperties: {type: boolean}
+    # -- Record returned object metadata for selected get and list requests, keyed by resource or resource.group.
+    # @default -- {}
+    returnedObjects: {}
+    watch:
+      returnedObjects:
+        # -- Also record each watch event for resources selected in options.audit.returnedObjects.
+        enabled: false
   # -- Name of the CapsuleConfiguration custom resource used by Capsule, required to identify the user groups
   capsuleConfigurationName: default
   # -- Require Capsule identities for proxy grants. When false, authenticated non-Capsule callers may use matching GlobalProxySettings; Capsule is optional. Requires ProxyClusterScoped for global grants.

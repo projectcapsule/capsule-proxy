@@ -233,13 +233,21 @@ func main() {
 
 	clientOverride := c.reader(mgr)
 
+	auditor, err := c.requestAuditor(listenerOpts)
+	if err != nil {
+		log.Error(err, "invalid audit configuration")
+		os.Exit(1)
+	}
+
 	r, err := webserver.NewKubeFilter(
 		listenerOpts,
 		serverOpts,
 		c.gates,
 		rbReflector,
 		clientOverride,
-		mgr)
+		mgr,
+		auditor,
+	)
 	if err != nil {
 		log.Error(err, "cannot create NamespaceFilter runner")
 		os.Exit(1)

@@ -71,7 +71,7 @@ func TestXFCCForwardingBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filter, err := NewKubeFilter(listener, server, f.filter.gates, nil, f.client, globalAccessManager{cl: f.client})
+	filter, err := NewKubeFilter(listener, server, f.filter.gates, nil, f.client, globalAccessManager{cl: f.client}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
